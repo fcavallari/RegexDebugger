@@ -18,6 +18,16 @@ import { YARA_DEFAULT_PATTERN, YARA_SAMPLE_INPUT } from '../samples'
 const mod = yarax as unknown as YaraModule
 const opts = (o: Partial<YaraOptions> = {}): YaraOptions => ({ ...DEFAULT_YARA_OPTIONS, ...o })
 
+// Fails the test if runYara compiles anything: creating the compiler throws,
+// and runYara doesn't catch that.
+const untouchable = {
+  Compiler: class {
+    constructor() {
+      throw new Error('the engine must not be called')
+    }
+  },
+} as unknown as YaraModule
+
 beforeAll(() => {
   yarax.initSync({ module: readFileSync('node_modules/@virustotal/yara-x/pkg/yara_x_js_bg.wasm') })
 })
@@ -186,24 +196,9 @@ describe('runYara', () => {
   })
 
   it('never sends patterns that crash Yara-X 1.21.0 to the engine', () => {
-    let compiled = 0
-    const spy: YaraModule = {
-      Compiler: class {
-        constructor() {
-          compiled++
-        }
-        addSource() {}
-        build(): never {
-          throw new Error('not reached')
-        }
-        readonly warnings: string[] = []
-        free() {}
-      },
-    }
     for (const p of ['\\b{start-half}a', 'a\\b{end-half}', '(?u)\\w', 'x(?iu:.)', '(?u)[^a]']) {
-      expect(runYara(spy, p, opts(), 'a').errors.map((e) => e.code)).toEqual(['unsupported'])
+      expect(runYara(untouchable, p, opts(), 'a').errors.map((e) => e.code)).toEqual(['unsupported'])
     }
-    expect(compiled).toBe(0)
     expect(runYara(mod, '(?-u)a\\(\\?u\\)[(?u)]', opts(), 'a(?u))').matches).toEqual([{ offset: 0, length: 6 }])
     expect(runYara(mod, '\\b{start}a', opts(), 'a').matches).toEqual([{ offset: 0, length: 1 }])
   })
@@ -235,26 +230,11 @@ describe('runYara', () => {
   })
 
   it('rejects an unescaped slash before the engine can read past it', () => {
-    let compiled = 0
-    const spy: YaraModule = {
-      Compiler: class {
-        constructor() {
-          compiled++
-        }
-        addSource() {}
-        build(): never {
-          throw new Error('not reached')
-        }
-        readonly warnings: string[] = []
-        free() {}
-      },
-    }
     for (const p of ['a/b', 'a/ condition: $a } //']) {
-      expect(runYara(spy, p, opts(), 'a').errors.map((e) => [e.code, e.title])).toEqual([
+      expect(runYara(untouchable, p, opts(), 'a').errors.map((e) => [e.code, e.title])).toEqual([
         ['input', 'Yara-X ends the regex at an unescaped `/`; write it as `\\/`'],
       ])
     }
-    expect(compiled).toBe(0)
     expect(runYara(mod, 'a\\/b', opts(), 'xa/b').matches).toEqual([{ offset: 1, length: 3 }])
   })
 

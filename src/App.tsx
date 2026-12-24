@@ -8,13 +8,11 @@ import { YaraWorkbench } from './components/yarax/YaraWorkbench'
 import { Frame } from './components/Frame'
 import { tokenize, flattenTokens, extractGroupLabels, type Token } from './lib/explain'
 import { runRegex, RegexError } from './lib/matcher'
-import { groupColor } from './lib/colors'
 import type { MatchInfo } from './lib/matcher'
 import type { Span } from './components/Highlighter'
 import { DEFAULT_YARA_OPTIONS } from './lib/yarax/engine'
 import { YARA_DEFAULT_PATTERN, YARA_SAMPLE_INPUT } from './lib/yarax/samples'
 import { browserStorage, loadLayout, saveLayout } from './lib/layout'
-import './index.css'
 
 type Flavor = 'javascript' | 'yarax'
 
@@ -73,11 +71,11 @@ export default function App() {
   const { error, tokens, groupLabels, matches, ms } = useMemo(() => {
     const tokens: Token[] = pattern ? tokenize(pattern) : []
     const groupLabels: GroupLabel[] = extractGroupLabels(tokens)
-      .map((label, i) => ({ label: label.startsWith('Group') ? label : label, index: i + 1 }))
+      .map((label, i) => ({ label, index: i + 1 }))
     let error = ''
     let matches: MatchInfo[] = []
     let ms = 0
-    if (pattern && !error) {
+    if (pattern) {
       const t0 = performance.now()
       try {
         matches = runRegex(pattern, flags, input, groupLabels.length)
@@ -86,13 +84,7 @@ export default function App() {
       }
       ms = performance.now() - t0
     }
-    return {
-      error,
-      tokens,
-      groupLabels: groupLabels.map((g) => ({ ...g, color: groupColor(g.index - 1) })),
-      matches,
-      ms,
-    }
+    return { error, tokens, groupLabels, matches, ms }
   }, [pattern, flags, input])
 
   const patternSpans: Span[] = useMemo(() => {

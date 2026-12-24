@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { PatternAnalysis } from '../../lib/yarax/analyze'
+import { GRADE_TEXT, type PatternAnalysis } from '../../lib/yarax/analyze'
 import type { Piece, SearchedAtom } from '../../lib/yarax/atoms'
 import { MAX_QUALITY, pieceTier, TIER_LABEL, type Cost, type Reach } from '../../lib/yarax/cost'
 import { diagSuggestions, showAtom, suggest } from '../../lib/yarax/advice'
@@ -8,8 +8,6 @@ import { fixerRegexLine } from '../../lib/yarax/meta'
 import { atomQuality } from '../../lib/yarax/quality'
 
 const MAX_ATOM_ROWS = 16
-
-const GRADE_TEXT = { fast: 'Fast', ok: 'OK', slow: 'Slow' } as const
 
 function reachText(r: Reach): string {
   return r.capped ? `≤ ${r.bytes.toLocaleString('en-US')} B (unbounded, capped)` : `${r.bytes.toLocaleString('en-US')} B`

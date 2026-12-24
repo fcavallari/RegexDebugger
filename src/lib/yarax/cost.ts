@@ -60,8 +60,7 @@ const isExact = (a: Atom) => a.exact && a.bytes.length > 0
 // Exact only if every atom actually searched is (a wide literal's atom is
 // a window of the UTF-16 bytes, so it still needs verifying).
 export function pieceTier(p: Piece): Tier {
-  const exact = p.searched.length ? p.searched.every((s) => isExact(s.atom)) : p.atoms.length > 0 && p.atoms.every(isExact)
-  if (exact) return 'exact'
+  if (p.searched.length > 0 && p.searched.every((s) => isExact(s.atom))) return 'exact'
   if (p.path === 'literal') return 'compare'
   if (p.path === 'masked') return 'masked'
   if (p.path === 'fast') return 'fastvm'

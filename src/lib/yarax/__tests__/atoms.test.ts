@@ -61,10 +61,6 @@ describe('where the atoms come from', () => {
     expect(plain('é ab 1234').pieces[0].span).toEqual({ start: 5, end: 9 })
   })
 
-  it('reports a pattern that can match the empty string', () => {
-    expect(plain('a?').emptyMatch).toBe(true)
-  })
-
   it('stays fast on patterns with many atoms', () => {
     const t = performance.now()
     for (const p of ['[\\x80-\\xff]{4}', '\\d{4}-\\d{2}', '[A-Za-z0-9+\\/]{64,512}\\x00', '(\\w\\w\\w\\w|[a-f0-9]{8})+x']) plain(p)

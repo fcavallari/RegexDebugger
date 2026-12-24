@@ -146,8 +146,7 @@ export function suggest(pattern: string, r: AtomResult, cost: Cost, diags: Diag[
   }
 
   for (const p of r.pieces) {
-    const explosive = p.atoms.length > 256 || (p.slow && p.atoms.length > 2700)
-    if (explosive) {
+    if (p.atoms.length > 256) {
       const len = minOf(p.atoms.map((a) => a.bytes.length))
       out.push({
         rule: 'atom-explosion',

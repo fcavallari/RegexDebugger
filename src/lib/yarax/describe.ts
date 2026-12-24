@@ -2,13 +2,12 @@
 // matches raw bytes, its classes and case folding are ASCII-only, and
 // groups never capture.
 
-import type { AssertKind, ClassItem, FlagChange, Node, PerlKind, Span } from './parse'
+import type { AssertKind, ClassItem, FlagChange, Node, PerlKind } from './parse'
 import { utf8 } from './hir'
 
 export interface StructureLine {
   depth: number
   text: string
-  span: Span | null
 }
 
 interface Scope {
@@ -133,7 +132,7 @@ function textRun(items: Node[], from: number): number {
 }
 
 function walk(node: Node, depth: number, scope: Scope, out: StructureLine[]): void {
-  const line = (text: string, span: Span | null = node.span) => out.push({ depth, text, span })
+  const line = (text: string) => out.push({ depth, text })
   switch (node.kind) {
     case 'empty':
       return
@@ -161,7 +160,7 @@ function walk(node: Node, depth: number, scope: Scope, out: StructureLine[]): vo
       return
     case 'repeat': {
       const greedy = scope.U ? !node.greedy : node.greedy
-      line(`${quantText(node.min, node.max, greedy)}:`, node.opSpan)
+      line(`${quantText(node.min, node.max, greedy)}:`)
       walk(node.sub, depth + 1, scope, out)
       return
     }
@@ -188,7 +187,7 @@ function walk(node: Node, depth: number, scope: Scope, out: StructureLine[]): vo
           const run = node.items.slice(k, end) as Extract<Node, { kind: 'char' }>[]
           const text = run.map((c) => String.fromCodePoint(c.cp)).join('')
           const anyCase = scope.i && /[A-Za-z]/.test(text) ? ', any case' : ''
-          out.push({ depth, text: `the text \`${text}\`${anyCase}`, span: { start: run[0].span.start, end: run[run.length - 1].span.end } })
+          line(`the text \`${text}\`${anyCase}`)
           k = end
         } else {
           walk(node.items[k], depth, scope, out)
@@ -199,7 +198,7 @@ function walk(node: Node, depth: number, scope: Scope, out: StructureLine[]): vo
     }
     case 'alt':
       node.items.forEach((item, i) => {
-        line(i === 0 ? 'either:' : 'or:', i === 0 ? node.span : { start: node.bars[i - 1], end: node.bars[i - 1] + 1 })
+        line(i === 0 ? 'either:' : 'or:')
         walk(item, depth + 1, scope, out)
       })
       return

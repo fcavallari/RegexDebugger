@@ -10,12 +10,6 @@ export function ExplanationPane({ tokens, flags }: { tokens: Token[]; flags: str
     <ul className="expllist">
       {flat.map((ft, i) => {
         const t = ft.token
-        const showLine = !(
-          (t.type === 'group-start' || t.type === 'group-named') &&
-          t.children &&
-          t.children.length > 0 &&
-          t.children[0].start === t.start
-        )
         if (t.type === 'alt') {
           return (
             <li key={i} className="expl alt">
@@ -36,7 +30,6 @@ export function ExplanationPane({ tokens, flags }: { tokens: Token[]; flags: str
             </li>
           )
         }
-        if (!showLine) return null
         return (
           <li key={i} className="expl">
             <span className="expl-text" style={{ paddingLeft: `${ft.depth * 14}px` }}>

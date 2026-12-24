@@ -11,7 +11,7 @@ const I32_MAX = 2147483647
 const I64_MIN = -9223372036854775808
 const MIN = I32_MIN
 
-function popcount(b: number): number {
+export function popcount(b: number): number {
   let n = 0
   for (let x = b & 0xff; x; x >>= 1) n += x & 1
   return n

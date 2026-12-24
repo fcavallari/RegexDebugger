@@ -8,9 +8,9 @@
 // `wide` atoms are the plain atoms with 00 interleaved, except for literal
 // strings, whose atoms are taken from the UTF-16LE bytes directly.
 
-import { type Hir, concat, hirSpan, repetition } from './hir'
+import { type Hir, concat, hirSpan, repetition, unionSpans } from './hir'
 import type { Span } from './parse'
-import { AtomsQuality, bestRangeInBytes, bestRangeInMaskedBytes } from './quality'
+import { AtomsQuality, bestRangeInBytes, bestRangeInMaskedBytes, popcount } from './quality'
 import { DESIRED_ATOM_SIZE, MAX_ATOMS_PER_REGEXP, Seq, cmpBytes, extract, maxOf, minOf, pushAll, sameBytes } from './literal'
 
 export interface Atom {
@@ -66,7 +66,6 @@ export interface AtomOptions {
 export interface AtomResult {
   pieces: Piece[]
   gaps: Gap[]
-  emptyMatch: boolean
   slow: boolean
   // Every atom the engine searches for, wide variants included.
   all: Atom[]
@@ -126,18 +125,6 @@ function maskCombinations(a: Atom, mask: number[]): Atom[] {
     out = out.flatMap((p) => opts.map((o) => [...p, o]))
   })
   return out.map((bytes) => ({ bytes, exact: a.exact, backtrack: a.backtrack }))
-}
-
-function popcount(b: number): number {
-  let n = 0
-  for (let x = b & 0xff; x; x >>= 1) n += x & 1
-  return n
-}
-
-function unionSpans(spans: (Span | null)[]): Span | null {
-  const ok = spans.filter((s): s is Span => s !== null)
-  if (ok.length === 0) return null
-  return { start: Math.min(...ok.map((s) => s.start)), end: Math.max(...ok.map((s) => s.end)) }
 }
 
 function add(a: number | null, b: number | null): number | null {
@@ -784,7 +771,6 @@ function splitAtLargeGaps(h: Hir): { head: Hir; tail: { gap: Gap; hir: Hir }[] }
 export function extractAtoms(hir: Hir, opts: AtomOptions): AtomResult {
   const wide = opts.wide
   const raw = !opts.wide || opts.ascii
-  const emptyMatch = hir.p.minLen === 0
   const plain = (atoms: Atom[]): SearchedAtom[] => atoms.map((atom) => ({ atom, wide: false }))
   const widen = (p: Piece, fullword: boolean): SearchedAtom[] => {
     const out: SearchedAtom[] = []
@@ -804,7 +790,6 @@ export function extractAtoms(hir: Hir, opts: AtomOptions): AtomResult {
   const finish = (pieces: Piece[], gaps: Gap[], slow: boolean): AtomResult => ({
     pieces,
     gaps,
-    emptyMatch,
     slow,
     all: pieces.flatMap((p) => p.searched.map((s) => s.atom)),
   })
