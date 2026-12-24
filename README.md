@@ -90,49 +90,7 @@ Every push to the production branch then deploys, and pull requests get preview 
 
 1. Push the repository to GitHub.
 2. Go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
-3. Add `.github/workflows/deploy.yml`. It builds with the repository name as the base path, as a project site needs:
-
-   ```yaml
-   name: Deploy to GitHub Pages
-
-   on:
-     push:
-       branches: ['main']
-     workflow_dispatch:
-
-   permissions:
-     contents: read
-     pages: write
-     id-token: write
-
-   concurrency:
-     group: 'pages'
-     cancel-in-progress: true
-
-   jobs:
-     deploy:
-       environment:
-         name: github-pages
-         url: ${{ steps.deployment.outputs.page_url }}
-       runs-on: ubuntu-latest
-       steps:
-         - uses: actions/checkout@v7
-         - uses: actions/setup-node@v7
-           with:
-             node-version: 24
-             cache: 'npm'
-         - run: npm ci
-         - run: npm test
-         - run: npm run build -- --base=/${{ github.event.repository.name }}/
-         - uses: actions/configure-pages@v6
-         - uses: actions/upload-pages-artifact@v5
-           with:
-             path: './dist'
-         - id: deployment
-           uses: actions/deploy-pages@v5
-   ```
-
-4. Push to `main`. The site is published at `https://<user>.github.io/<repo>/`. For a custom domain or a `<user>.github.io` repository, drop the `--base` flag.
+3. Push to `main`. The included [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) tests and builds the site, with the repository name as the base path, as a project site needs. The site is published at `https://<user>.github.io/<repo>/`. For a custom domain or a `<user>.github.io` repository, drop the `--base` flag.
 
 ### Your own server (nginx, Apache, S3, …)
 

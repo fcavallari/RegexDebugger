@@ -2,7 +2,7 @@
 
 ## Stack
 - Vite 8, React 19, TypeScript 6 (strict)
-- Oxlint for linting; Vitest + jsdom for tests
+- Oxlint for linting; Vitest for tests (node by default, jsdom per file)
 - No Tailwind or CSS framework — plain CSS only
 
 ## Commands
@@ -19,9 +19,8 @@ Run in order before committing: **typecheck → lint → test**.
 ## Source layout
 - `src/lib/` — pure logic (regex engine, tokenizer)
 - `src/components/` — React components
-- `src/index.css` — global styles + dark-mode tokens
-- No other entry point besides `vite.config.ts`
+- `src/index.css` — global styles, a single dark palette in `:root` (no light theme or `prefers-color-scheme` switch)
 
 ## Gotchas
-- Vitest uses jsdom environment by default — SSR/fetch APIs will break; add `@vitest/vite-server` or switch env if needed.
-- The Vite template ships assets (`hero.png`, react.svg, vite.svg) that are **unused** in this project — safe to delete.
+- Vitest runs in its default **node** environment. There is no `vitest.config.*` and no `test` block in `vite.config.ts`. Component and hook tests opt into jsdom with a per-file `// @vitest-environment jsdom` comment and use `@testing-library/react`.
+- Tests live in a `__tests__/` folder next to the code they cover.

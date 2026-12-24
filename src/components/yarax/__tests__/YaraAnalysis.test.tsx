@@ -142,7 +142,7 @@ describe('YaraPatternPane coloring', () => {
         onOpts={() => {}}
       />,
     )
-    const spans = [...container.querySelectorAll('.codearea-hl span:not(.__hl-tail)')].map((s) => [s.className, s.textContent])
+    const spans = [...container.querySelectorAll('.codearea-hl span')].map((s) => [s.className, s.textContent])
     expect(spans).toEqual([
       ['tok-lit', 'ab'],
       ['tok-meta', '\\s'],

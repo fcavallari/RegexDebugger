@@ -96,10 +96,6 @@ function caseFoldBytes(ranges: Range[]): Range[] {
   return canonical([...ranges, ...extra])
 }
 
-export function classCount(ranges: Range[]): number {
-  return ranges.reduce((n, [lo, hi]) => n + hi - lo + 1, 0)
-}
-
 const PERL: Record<'d' | 's' | 'w', Range[]> = {
   d: [[0x30, 0x39]],
   s: [[0x09, 0x0d], [0x20, 0x20]],
@@ -216,31 +212,28 @@ export function concat(subs: Hir[]): Hir {
   return { k: 'cat', subs: out, p: props(minLen, maxLen, hasLook, lit, altLit) }
 }
 
+export function unionSpans(spans: (Span | null)[]): Span | null {
+  const ok = spans.filter((s): s is Span => s !== null)
+  if (ok.length === 0) return null
+  return { start: Math.min(...ok.map((s) => s.start)), end: Math.max(...ok.map((s) => s.end)) }
+}
+
 // Source span of a node: the union of everything it was built from.
 export function hirSpan(h: Hir): Span | null {
   switch (h.k) {
     case 'empty':
       return null
     case 'lit':
-      return { start: Math.min(...h.src.map((s) => s.start)), end: Math.max(...h.src.map((s) => s.end)) }
+      return unionSpans(h.src)
     case 'class':
     case 'look':
     case 'rep':
     case 'cap':
       return h.span
     case 'cat':
-    case 'alt': {
-      const spans = h.subs.map(hirSpan).filter((s): s is Span => s !== null)
-      if (spans.length === 0) return null
-      return { start: Math.min(...spans.map((s) => s.start)), end: Math.max(...spans.map((s) => s.end)) }
-    }
+    case 'alt':
+      return unionSpans(h.subs.map(hirSpan))
   }
-}
-
-function joinSpans(hs: Hir[]): Span | null {
-  const spans = hs.map(hirSpan).filter((s): s is Span => s !== null)
-  if (spans.length === 0) return null
-  return { start: Math.min(...spans.map((s) => s.start)), end: Math.max(...spans.map((s) => s.end)) }
 }
 
 // Structural equality, ignoring source positions (regex-syntax's `Hir: Eq`).
@@ -278,7 +271,7 @@ export function alternation(subs: Hir[]): Hir {
   }
   if (flat.length === 0) return cls(false, [], null)
   if (flat.length === 1) return flat[0]
-  const span = joinSpans(flat)
+  const span = unionSpans(flat.map(hirSpan))
   if (flat.every((h) => h.k === 'lit')) {
     const chars = flat.map((h) => decodeSingle((h as { bytes: number[] }).bytes))
     if (chars.every((c) => c !== null)) return cls(true, chars.map((c): Range => [c!, c!]), span)

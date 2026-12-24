@@ -4,14 +4,12 @@ import { Highlighter, type Span } from './Highlighter'
 export function CodeArea({
   ariaLabel,
   value,
-  placeholder,
   onChange,
   spans,
   error,
 }: {
   ariaLabel: string
   value: string
-  placeholder?: string
   onChange: (v: string) => void
   spans: Span[]
   error?: string
@@ -40,7 +38,6 @@ export function CodeArea({
           aria-label={ariaLabel}
           className="codearea-ta"
           value={value}
-          placeholder={placeholder}
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
           onScroll={sync}

@@ -25,10 +25,10 @@ describe('analyzePattern', () => {
   it("says why it can't analyze a pattern", () => {
     expect(analyzePattern('', DEFAULT_YARA_OPTIONS)).toEqual({ kind: 'empty' })
     expect(analyzePattern('a\nb', DEFAULT_YARA_OPTIONS)).toMatchObject({ kind: 'unparsed', message: 'a Yara-X regex must be on a single line' })
-    expect(analyzePattern('(?u)\\w', DEFAULT_YARA_OPTIONS)).toMatchObject({ kind: 'unparsed', message: /crashes the Yara-X engine/ })
+    expect(analyzePattern('(?u)\\w', DEFAULT_YARA_OPTIONS)).toMatchObject({ kind: 'unparsed', message: expect.stringMatching(/crashes the Yara-X engine/) })
     expect(analyzePattern('foo{', DEFAULT_YARA_OPTIONS)).toMatchObject({ kind: 'unparsed', message: 'unclosed counted repetition', span: { start: 3, end: 4 } })
     const many = Array.from({ length: 256 }, (_, i) => `x${i}y`).join('|')
-    expect(analyzePattern(`(${many})z`, DEFAULT_YARA_OPTIONS)).toMatchObject({ kind: 'unparsed', message: /255 alternatives/ })
+    expect(analyzePattern(`(${many})z`, DEFAULT_YARA_OPTIONS)).toMatchObject({ kind: 'unparsed', message: expect.stringMatching(/255 alternatives/) })
   })
 
   it('grades patterns with more atoms than a call can take as arguments', () => {

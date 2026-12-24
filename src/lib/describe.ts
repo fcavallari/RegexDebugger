@@ -112,7 +112,6 @@ function quantSuffix(q?: string): string {
             : `between ${m[1]} and ${m[2]} times`
     }
   }
-  if (!phrase) return ''
   return `, ${phrase}${lazy ? ' (lazy)' : ''}`
 }
 

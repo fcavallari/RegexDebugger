@@ -195,8 +195,6 @@ body {
 .tok { font-family: var(--mono); color: #e6e9f0; white-space: nowrap; padding-right: 14px !important; }
 .desc { color: var(--text-dim); }
 
-.__hl-tail { display: inline; }
-
 .hl-match {
   background: rgba(205,211,222,0.14);
   border-radius: 2px;
