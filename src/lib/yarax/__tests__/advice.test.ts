@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { beforeAll, describe, expect, it } from 'vitest'
+import * as yarax from '@virustotal/yara-x'
 import { analyzePattern, costOf } from '../analyze'
-import { suggest } from '../advice'
-import { DEFAULT_YARA_OPTIONS, type Diag, type YaraOptions } from '../engine'
+import { diagSuggestions, suggest } from '../advice'
+import { DEFAULT_YARA_OPTIONS, runYara, type Diag, type YaraModule, type YaraOptions } from '../engine'
 
 function advise(pattern: string, o: Partial<YaraOptions> = {}, diags: Diag[] = []) {
   const opts = { ...DEFAULT_YARA_OPTIONS, ...o }
@@ -61,5 +64,25 @@ describe('suggest', () => {
     ])
     const slow: Diag = { severity: 'warning', code: 'slow_pattern', title: 'slow pattern', labels: [], notes: [] }
     expect(rules('abcd', {}, [slow])).toEqual(['engine-diag', 'drift'])
+  })
+})
+
+describe('diagSuggestions on the engine\'s own syntax errors', () => {
+  beforeAll(() => {
+    yarax.initSync({ module: readFileSync('node_modules/@virustotal/yara-x/pkg/yara_x_js_bg.wasm') })
+  })
+  const fixes = (p: string) =>
+    diagSuggestions(runYara(yarax as unknown as YaraModule, p, DEFAULT_YARA_OPTIONS, '').errors).map((s) => s.text)
+
+  it('blames a trailing backslash, which escapes the closing /', () => {
+    expect(fixes('abc\\')).toEqual([
+      'E001: syntax error. The last `\\` escapes the `/` that closes the regex. Remove it, or write `\\\\` to match a backslash.',
+    ])
+  })
+
+  it('blames a leading *, which opens a comment', () => {
+    expect(fixes('*abc')).toEqual([
+      'E001: syntax error. A `*` at the start repeats nothing, and `/*` opens a comment. Remove it, or write `\\*` to match an asterisk.',
+    ])
   })
 })

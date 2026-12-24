@@ -124,8 +124,47 @@ function groupHeader(src: string, i: number): { type: TokenType; len: number } {
   return { type: 'group-start', len: 1 }
 }
 
-export function tokenize(pattern: string): Token[] {
-  const src = pattern
+const QUANTIFIER_AHEAD = /^(?:[*+?]|\{\d+(?:,\d*)?\})/
+const CODE_ESCAPE = /^\\(?:x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4})/
+// Unicode mode adds \u{…} up to 10FFFF and joins \uHHHH surrogate pairs.
+const CODE_ESCAPE_UNICODE =
+  /^\\(?:u[dD][89abAB][\dA-Fa-f]{2}\\u[dD][c-fC-F][\dA-Fa-f]{2}|u\{0*(?:10|[\dA-Fa-f])?[\dA-Fa-f]{1,4}\}|x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4})/
+const PROPERTY_ESCAPE = /^\\[pP]\{[^}]*\}/
+const NAMED_BACKREF = /^\\k<[^>]*>/
+
+export function isUnicodeMode(flags: string): boolean {
+  return /[uv]/.test(flags)
+}
+
+// The \xHH, \uHHHH, \u{…} or \p{…} escape at `i`, if there is one. Without
+// Unicode mode, JavaScript reads \u{3} as `u` three times and \p as `p`.
+export function longEscape(src: string, i: number, unicode: boolean): { kind: 'code' | 'property'; text: string } | null {
+  const rest = src.slice(i)
+  const code = (unicode ? CODE_ESCAPE_UNICODE : CODE_ESCAPE).exec(rest)
+  if (code) return { kind: 'code', text: code[0] }
+  const property = unicode ? PROPERTY_ESCAPE.exec(rest) : null
+  return property && { kind: 'property', text: property[0] }
+}
+
+// The character at `i`. A surrogate pair is one character, except that
+// without Unicode mode a quantifier after it applies to its second half only.
+function charAt(src: string, i: number, unicode: boolean): string {
+  const c = String.fromCodePoint(src.codePointAt(i)!)
+  return c.length === 2 && !unicode && QUANTIFIER_AHEAD.test(src.slice(i + 2)) ? src[i] : c
+}
+
+// \k<name> is a backreference only if the pattern has a named group (or in
+// Unicode mode); otherwise \k is the letter k.
+function hasNamedGroup(pattern: string): boolean {
+  return /\(\?<[^=!]/.test(pattern.replace(/\\[^]|\[(?:\\[^]|[^\]\\])*\]/g, ''))
+}
+
+export function tokenize(pattern: string, flags = ''): Token[] {
+  const unicode = isUnicodeMode(flags)
+  return tokenizeIn(pattern, unicode, unicode || hasNamedGroup(pattern))
+}
+
+function tokenizeIn(src: string, unicode: boolean, namedRefs: boolean): Token[] {
   const out: Token[] = []
   let i = 0
   while (i < src.length) {
@@ -133,8 +172,22 @@ export function tokenize(pattern: string): Token[] {
 
     if (ch === '\\') {
       const next = src[i + 1]
+      const long = longEscape(src, i, unicode)
+      const named = namedRefs ? NAMED_BACKREF.exec(src.slice(i)) : null
       if (next === undefined) {
         out.push({ type: 'literal', text: '\\', start: i, end: i + 1 })
+        i++
+        continue
+      } else if (long) {
+        const end = i + long.text.length
+        out.push({ type: long.kind === 'code' ? 'escape-seq' : 'meta-class', text: long.text, start: i, end })
+        i = end
+        continue
+      } else if (named) {
+        const end = i + named[0].length
+        out.push({ type: 'backref', text: named[0], start: i, end })
+        i = end
+        continue
       } else if (/\d/.test(next)) {
         let j = i + 1
         while (j + 1 < src.length && /\d/.test(src[j + 1])) j++
@@ -154,8 +207,9 @@ export function tokenize(pattern: string): Token[] {
         i += 2
         continue
       } else {
-        out.push({ type: 'literal', text: src.slice(i, i + 2), start: i, end: i + 2 })
-        i += 2
+        const text = '\\' + charAt(src, i + 1, unicode)
+        out.push({ type: 'literal', text, start: i, end: i + text.length })
+        i += text.length
         continue
       }
     }
@@ -174,7 +228,7 @@ export function tokenize(pattern: string): Token[] {
         out.push({ type, text: src.slice(i, i + len), start: i, end: src.length })
         i = src.length
       } else {
-        const children = tokenize(src.slice(i + len, j)).map((c) => shift(c, i + len))
+        const children = tokenizeIn(src.slice(i + len, j), unicode, namedRefs).map((c) => shift(c, i + len))
         out.push({ type, text: src.slice(i, i + len), start: i, end: j + 1, children })
         i = j + 1
       }
@@ -241,8 +295,9 @@ export function tokenize(pattern: string): Token[] {
       continue
     }
 
-    out.push({ type: 'literal', text: ch, start: i, end: i + 1 })
-    i++
+    const text = charAt(src, i, unicode)
+    out.push({ type: 'literal', text, start: i, end: i + text.length })
+    i += text.length
   }
   return out
 }

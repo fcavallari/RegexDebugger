@@ -6,12 +6,14 @@ export function TokenReference({ flavor }: { flavor: 'javascript' | 'yarax' }) {
     <aside className="sidenav">
       <h2 className="sidenav-title">Token Reference</h2>
       <table className="sidenav-table">
-        {entries.map((r, i) => (
-          <tr key={i}>
-            <td className="tok" title={r.pattern}>{r.pattern}</td>
-            <td className="desc">{r.description}</td>
-          </tr>
-        ))}
+        <tbody>
+          {entries.map((r, i) => (
+            <tr key={i}>
+              <td className="tok" title={r.pattern}>{r.pattern}</td>
+              <td className="desc">{r.description}</td>
+            </tr>
+          ))}
+        </tbody>
       </table>
     </aside>
   )

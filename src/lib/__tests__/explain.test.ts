@@ -165,3 +165,60 @@ describe('tokenize', () => {
     expect(t[1].type).toBe('quantifier')
   })
 })
+
+describe('tokenize: escapes longer than two characters', () => {
+  const texts = (p: string, flags = '') => tokenize(p, flags).map((t) => [t.type, t.text])
+
+  it('keeps \\xHH and \\uHHHH whole, with their quantifier', () => {
+    expect(texts('\\x41+\\u0042b')).toEqual([['escape-seq', '\\x41+'], ['escape-seq', '\\u0042'], ['literal', 'b']])
+    expect(texts('\\x4g')).toEqual([['literal', '\\x'], ['literal', '4'], ['literal', 'g']])
+    expect(texts('\\X41')[0]).toEqual(['literal', '\\X'])
+  })
+
+  it('reads \\u{…}, surrogate pairs and \\p{…} only in Unicode mode', () => {
+    expect(texts('\\u{1F600}', 'u')).toEqual([['escape-seq', '\\u{1F600}']])
+    expect(texts('\\ud83d\\ude00', 'u')).toEqual([['escape-seq', '\\ud83d\\ude00']])
+    expect(texts('\\u{10FFFF}', 'u')).toHaveLength(1)
+    // Past the last code point: not an escape (the engine rejects the pattern).
+    expect(texts('\\u{110000}', 'u')[0][0]).toBe('literal')
+    expect(texts('\\ud83d\\ude00')).toHaveLength(2)
+    expect(texts('\\p{L}+\\P{Script=Greek}', 'u')).toEqual([['meta-class', '\\p{L}+'], ['meta-class', '\\P{Script=Greek}']])
+    // Without u, \u{3} is the letter u three times and \p is the letter p.
+    expect(texts('\\u{3}')).toEqual([['literal', '\\u{3}']])
+    expect(texts('\\p{L}')[0]).toEqual(['literal', '\\p'])
+  })
+
+  it('reads \\k<name> as a backreference when the pattern has a named group', () => {
+    expect(texts('(?<y>a)\\k<y>?')[1]).toEqual(['backref', '\\k<y>?'])
+    expect(tokenize('(?<y>a)(?:\\k<y>)')[1].children).toEqual([{ type: 'backref', text: '\\k<y>', start: 10, end: 15 }])
+    // With no named group, \k is the letter k; an escaped ( or a class opens none.
+    for (const p of ['\\k<y>', '\\(?<y>\\k<y>', '[(?<y>]\\k<y>', '(?<=a)\\k<y>']) {
+      expect(flattenTokens(tokenize(p)).some((t) => t.token.type === 'backref')).toBe(false)
+    }
+  })
+
+  it('reports a trailing backslash once', () => {
+    expect(tokenize('a\\')).toEqual([
+      { type: 'literal', text: 'a', start: 0, end: 1 },
+      { type: 'literal', text: '\\', start: 1, end: 2 },
+    ])
+  })
+})
+
+describe('tokenize: characters outside the BMP', () => {
+  it('keeps an emoji whole', () => {
+    expect(tokenize('😀a')).toEqual([
+      { type: 'literal', text: '😀', start: 0, end: 2 },
+      { type: 'literal', text: 'a', start: 2, end: 3 },
+    ])
+    expect(tokenize('😀+', 'u')).toEqual([{ type: 'literal', text: '😀+', start: 0, end: 3, quantifier: '+' }])
+  })
+
+  it('gives a quantifier only the second half without the u flag, as JavaScript does', () => {
+    expect(new RegExp('^😀+$').test('😀😀')).toBe(false)
+    for (const q of ['+', '{2}']) {
+      expect(tokenize('😀' + q).map((t) => t.text)).toEqual(['\ud83d', '\ude00' + q])
+    }
+    expect(tokenize('😀{')[0].text).toBe('😀')
+  })
+})
