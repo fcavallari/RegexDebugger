@@ -40,7 +40,7 @@ export function MatchList({ matches, groupLabels }: { matches: MatchInfo[]; grou
               </td>
               {groupLabels.map((g) => {
                 const hit = m.groups[g.index - 1]
-                if (!hit) {
+                if (!hit || hit.value === null) {
                   return (
                     <td key={g.index} className="gcol">
                       <div className="gvalue" title="(no match)">&mdash;</div>
@@ -49,7 +49,7 @@ export function MatchList({ matches, groupLabels }: { matches: MatchInfo[]; grou
                 }
                 return (
                   <td key={g.index} className="gcol">
-                    <div className="gvalue" title={`${hit.value}`}>{hit.value}</div>
+                    <div className="gvalue" title={hit.value}>{hit.value}</div>
                   </td>
                 )
               })}

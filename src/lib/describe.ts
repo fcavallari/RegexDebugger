@@ -1,4 +1,4 @@
-import { groupModifiers, isLazy, scopedFlags, type Token } from './explain'
+import { groupModifiers, isLazy, isUnicodeMode, longEscape, scopedFlags, type Token } from './explain'
 
 const CONTROL: Record<string, string> = {
   '\\n': 'a line feed',
@@ -45,32 +45,58 @@ function atomText(t: Token): string {
   return t.quantifier ? t.text.slice(0, -t.quantifier.length) : t.text
 }
 
-function classEscape(esc: string): string {
-  if (esc === '\\b') return 'a backspace'
-  return META[esc] ?? CONTROL[esc] ?? `"${esc[1]}"`
+const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, '0')
+
+// Half of a surrogate pair can't be shown as text.
+const isHalf = (c: string) => /^[\ud800-\udfff]$/.test(c)
+
+function charText(c: string): string {
+  return isHalf(c) ? `the UTF-16 code unit 0x${hex4(c.charCodeAt(0))}` : `"${c}"`
 }
 
-function classAtom(body: string, i: number): string {
-  return body[i] === '\\' && i + 1 < body.length ? body.slice(i, i + 2) : body[i]
+function longEscapeText(esc: string): string | null {
+  const long = longEscape(esc, 0, true)
+  if (!long) return null
+  if (long.kind === 'property') {
+    return `a character ${esc[1] === 'p' ? 'with' : 'without'} the Unicode property ${esc.slice(3, -1)}`
+  }
+  const c = esc.replace(/\\[xu]\{?([\dA-Fa-f]+)\}?/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+  if (isHalf(c)) return `${charText(c)} (${esc})`
+  const visible = /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(c)
+  return `the character ${visible ? `"${c}"` : `U+${hex4(c.codePointAt(0)!)}`} (${esc})`
+}
+
+function classEscape(esc: string): string {
+  if (esc === '\\b') return 'a backspace'
+  return META[esc] ?? CONTROL[esc] ?? longEscapeText(esc) ?? charText(esc.slice(1))
+}
+
+function classAtom(body: string, i: number, unicode: boolean): string {
+  const long = longEscape(body, i, unicode)
+  if (long) return long.text
+  const at = body[i] === '\\' && i + 1 < body.length ? i + 1 : i
+  return body.slice(i, at) + (unicode ? String.fromCodePoint(body.codePointAt(at)!) : body[at])
 }
 
 function rangeEnd(atom: string): string | null {
-  if (atom.length === 1) return atom
-  if (META[atom]) return null
-  return CONTROL[atom] || atom === '\\b' ? atom : atom[1]
+  if (isHalf(atom)) return `\\u${hex4(atom.charCodeAt(0))}`
+  if (atom.length === 1 || atom[0] !== '\\') return atom
+  const long = longEscape(atom, 0, true)
+  if (META[atom] || long?.kind === 'property') return null
+  return long || CONTROL[atom] || atom === '\\b' ? atom : atom.slice(1)
 }
 
-function describeClass(text: string): string {
+function describeClass(text: string, unicode: boolean): string {
   const neg = text[1] === '^'
   let body = text.slice(neg ? 2 : 1)
   if (body.endsWith(']')) body = body.slice(0, -1)
   const parts: string[] = []
   let i = 0
   while (i < body.length) {
-    const lo = classAtom(body, i)
+    const lo = classAtom(body, i, unicode)
     const j = i + lo.length
     if (body[j] === '-' && j + 1 < body.length) {
-      const hi = classAtom(body, j + 1)
+      const hi = classAtom(body, j + 1, unicode)
       const from = rangeEnd(lo)
       const to = rangeEnd(hi)
       if (from !== null && to !== null) {
@@ -79,7 +105,7 @@ function describeClass(text: string): string {
         continue
       }
     }
-    parts.push(lo.length === 2 ? classEscape(lo) : `"${lo}"`)
+    parts.push(lo.length > 1 && lo[0] === '\\' ? classEscape(lo) : charText(lo))
     i = j
   }
   if (parts.length === 0) {
@@ -119,19 +145,19 @@ function baseAtom(t: Token, flags: string): string {
   const text = atomText(t)
   switch (t.type) {
     case 'literal':
-      return `matches "${unesc(text)}"`
+      return `matches ${charText(unesc(text))}`
     case 'dot':
       return flags.includes('s')
         ? 'any character'
         : 'any character except line terminators'
     case 'meta-class':
-      return META[text] ?? `escape sequence ${text}`
+      return META[text] ?? longEscapeText(text) ?? `escape sequence ${text}`
     case 'escape-seq':
-      return CONTROL[text] ?? `escape sequence ${text}`
+      return CONTROL[text] ?? longEscapeText(text) ?? `escape sequence ${text}`
     case 'backref':
-      return `the text captured by group ${unesc(text)}`
+      return `the text captured by group ${text[1] === 'k' ? `"${text.slice(3, -1)}"` : unesc(text)}`
     case 'char-class':
-      return describeClass(text)
+      return describeClass(text, isUnicodeMode(flags))
     case 'anchor':
       if (text === '^') return flags.includes('m') ? 'the start of a line' : 'the start of the string'
       if (text === '$') return flags.includes('m') ? 'the end of a line' : 'the end of the string'

@@ -18,7 +18,6 @@ export interface Suggestion {
 const COMMON = new Set([0x00, 0x20, 0x90, 0xcc, 0xff])
 
 const DIAG_FIX: Record<string, string> = {
-  E001: 'Write each `/` inside the regex as `\\/`.',
   E014: 'Fix the regex syntax at the marked spot.',
   E015: 'Use only greedy (`*`, `+`, `{n,m}`) or only lazy (`*?`, `+?`, `{n,m}?`) quantifiers in one regex.',
   E030: 'Only the `i` and `s` suffixes are allowed after the closing `/`.',
@@ -39,8 +38,17 @@ function src(pattern: string, span: Span | null): string {
 }
 
 function diagFix(d: Diag): string | null {
-  if (d.code === 'E014' && /empty strings/.test(d.title + d.labels.map((l) => l.text).join(' '))) {
+  const text = [d.title, ...d.labels.map((l) => l.text)].join(' ')
+  if (d.code === 'E014' && /empty strings/.test(text)) {
     return 'Require at least one byte: right now every part of the regex is optional.'
+  }
+  // An unescaped `/` never reaches the engine, so these are the ways a
+  // pattern can break the rule's own syntax.
+  if (d.code === 'E001' && /unclosed regular expression/.test(text)) {
+    return 'The last `\\` escapes the `/` that closes the regex. Remove it, or write `\\\\` to match a backslash.'
+  }
+  if (d.code === 'E001' && /unclosed comment/.test(text)) {
+    return 'A `*` at the start repeats nothing, and `/*` opens a comment. Remove it, or write `\\*` to match an asterisk.'
   }
   return DIAG_FIX[d.code] ?? null
 }

@@ -69,7 +69,7 @@ export default function App() {
     setFlags((prev) => (on ? [...new Set(prev + f)].join('') : prev.replace(f, '')))
 
   const { error, tokens, groupLabels, matches, ms } = useMemo(() => {
-    const tokens: Token[] = pattern ? tokenize(pattern) : []
+    const tokens: Token[] = pattern ? tokenize(pattern, flags) : []
     const groupLabels: GroupLabel[] = extractGroupLabels(tokens)
       .map((label, i) => ({ label, index: i + 1 }))
     let error = ''

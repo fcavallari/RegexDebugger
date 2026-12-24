@@ -138,3 +138,40 @@ describe('describeToken', () => {
     expect(first('[^]')).toBe('any character, including line terminators')
   })
 })
+
+describe('describeToken: escapes longer than two characters', () => {
+  const only = (p: string, flags = '') => tokenize(p, flags).map((t) => describeToken(t, flags))
+
+  it('names the character of a code escape', () => {
+    expect(only('\\x41')).toEqual(['the character "A" (\\x41)'])
+    expect(only('\\u00e9+')).toEqual(['the character "é" (\\u00e9), one or more times'])
+    expect(only('\\u{1F600}', 'u')).toEqual(['the character "😀" (\\u{1F600})'])
+    expect(only('\\x00')).toEqual(['the character U+0000 (\\x00)'])
+    expect(only('\\ud83d')).toEqual(['the UTF-16 code unit 0xD83D (\\ud83d)'])
+  })
+
+  it('describes Unicode properties and named backreferences', () => {
+    expect(only('\\p{L}\\P{Lu}', 'u')).toEqual([
+      'a character with the Unicode property L',
+      'a character without the Unicode property Lu',
+    ])
+    expect(only('(?<y>a)\\k<y>')[1]).toBe('the text captured by group "y"')
+  })
+
+  it('reads the same escapes inside a class', () => {
+    expect(only('[\\x41b]')).toEqual(['one of the character "A" (\\x41) or "b"'])
+    expect(only('[\\x41-\\x5A]')).toEqual(['one of "\\x41-\\x5A"'])
+    expect(only('[\\p{L}_]', 'u')).toEqual(['one of a character with the Unicode property L or "_"'])
+    expect(only('[\\p{L}-z]', 'u')).toEqual(['one of a character with the Unicode property L, "-", or "z"'])
+    expect(only('[😀a]', 'u')).toEqual(['one of "😀" or "a"'])
+    expect(only('[😀-😂]', 'u')).toEqual(['one of "😀-😂"'])
+  })
+
+  it('names half an emoji by its code unit', () => {
+    expect(only('😀+')).toEqual([
+      'matches the UTF-16 code unit 0xD83D',
+      'matches the UTF-16 code unit 0xDE00, one or more times',
+    ])
+    expect(only('[😀]')).toEqual(['one of the UTF-16 code unit 0xD83D or the UTF-16 code unit 0xDE00'])
+  })
+})
