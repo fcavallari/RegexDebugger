@@ -10,19 +10,21 @@ A regex101-style regex tester with JavaScript and Yara-X flavors, built with Rea
 - Yara-X tests only: `npx vitest run src/lib/yarax src/components/yarax`
 
 ## Current baseline
-`tsc -b` passes and `npx vitest run` is green. `npx oxlint` reports 2 pre-existing `react/purity` warnings (`performance.now` in `App.tsx`'s `useMemo`); your change didn't cause them.
+`tsc -b` passes, `npx vitest run` is green and `npx oxlint` reports nothing.
 
 ## Architecture
 
-App state lives in `App.tsx`: the JavaScript flavor's `pattern`, `flags`, `input` and active tab, and the Yara-X flavor's pattern, options and input. For JavaScript, one `useMemo` derives everything else. For Yara-X, `useYaraScan` also holds the state of the last scan. There is no router, store or context.
+App state lives in `App.tsx`: the JavaScript flavor's `pattern`, `flags`, `input` and active tab, and the Yara-X flavor's pattern, options and input. `useRegexRun` (JavaScript) and `useYaraScan` (Yara-X) hold the state of the last run in their worker. There is no router, store or context.
+
+**Workers** (`lib/workerRunner.ts`): both flavors match in a worker through `createRunner`, which runs one job at a time. A job is stopped after its time limit, or as soon as a newer one arrives, by terminating the worker. The limit starts only once the worker says it is ready. Hook and client tests use fakes; only the browser runs the real workers.
 
 **Layout:** `.app` is a grid sized by CSS variables (`--split`, `--main-h`, `--side-w`) that `App.tsx` sets from a `Layout` held in state. The state is persisted to `localStorage` by `lib/layout.ts`, which also holds the clamping math. Both flavors render through `components/Frame.tsx`, which places the panes and the three draggable `Splitter`s (pointer, arrow keys, double-click to reset). Toggles are `components/Flag.tsx`, with a `role="tooltip"` description linked by `aria-describedby`; don't use `title`.
 
 **Flavors:** `App.tsx` holds `flavor` (`'javascript' | 'yarax'`) and separate state for each flavor. The JavaScript UI is rendered inline. Yara-X renders `components/yarax/YaraWorkbench`, which receives its state from `App` so that switching flavors keeps it.
 
 **Yara-X engine** (`lib/yarax/engine.ts`, run in a worker): `engine.worker.ts` imports the official `@virustotal/yara-x` WebAssembly package, pinned exactly to `1.21.0`. That is the only non-test import of the package, so it stays out of the main bundle. Vite rewrites the package's own `new URL('yara_x_js_bg.wasm', import.meta.url)` for dev and for the base-path build, so no Vite config is needed.
-- `client.ts` owns the worker and runs one scan at a time. A scan is stopped after `SCAN_LIMIT_MS`, or as soon as a newer one arrives, by terminating the worker; the next scan loads the engine again. The scanner's own `setTimeoutMs` has no effect in WebAssembly. Slow patterns are easy to hit: `a.*b` takes 7 s on one 20 KB line of `a`s.
-- `client.recall` returns the last finished scan, so switching flavors and back shows it at once. Hook and client tests use fakes; only the browser runs the real worker.
+- `client.ts` stops a scan after `SCAN_LIMIT_MS`; the next scan loads the engine again. The scanner's own `setTimeoutMs` has no effect in WebAssembly. Slow patterns are easy to hit: `a.*b` takes 7 s on one 20 KB line of `a`s.
+- `client.recall` returns the last finished scan, so switching flavors and back shows it at once.
 - `runYara` wraps the pattern as `rule t { strings: $a = /…/<is> <modifiers> condition: $a }`, scans the UTF-8 bytes, and returns byte offsets.
 - `parseDiag` turns the engine's formatted error and warning text into structured diagnostics. Label columns are display widths after the 4-character gutter: wide characters (CJK, full-width, emoji) count 2 and combining marks 0. `columnIndex` converts them to UTF-16 indices, and the rule prefix (24 characters) is subtracted.
 - After a panic, the thrown `Compiler` is poisoned, so never touch it again. A new one works, but each panic leaks wasm memory for good (about 18 MB for `(?u)\w`), and enough of them kill the engine until the page is reloaded. `knownCrash` therefore stops the known crashers (`\b{start-half}`, `\b{end-half}`, Unicode mode `(?u)`) before they reach the engine.
@@ -40,8 +42,10 @@ App state lives in `App.tsx`: the JavaScript flavor's `pattern`, `flags`, `input
 
 **Two independent regex systems that must agree:**
 - `lib/explain.ts`: a hand-written recursive tokenizer used for syntax coloring, the explanation, and group labels. Group tokens carry `children`, re-offset to **absolute** positions in the full pattern. Quantifiers (`*`, `+`, `?`, `{n,m}`, lazy `?`) are folded into the preceding token's `text`/`end` and recorded in its `quantifier` field. They become a standalone `quantifier` token only when nothing quantifiable precedes them.
-- `lib/matcher.ts`: runs the native `RegExp` via `matchAll`, always forcing `g` and truncating to one match when the user didn't set `g`. Capped at 10,000 matches. Group offsets come from `RegExpExecArray.indices`, so the matcher adds the `d` flag internally when the pattern has capturing groups (the UI doesn't expose it).
-- The glue: `App.tsx` passes `extractGroupLabels(tokens).length` to `runRegex` as `groupCount`. So the tokenizer's count of capturing groups (`group-start` + `group-named`) limits how many groups the matcher reports. A tokenizer bug therefore shows up as missing or extra match columns.
+- `lib/matcher.ts`: runs the native `RegExp` via `matchAll`, always forcing `g` and stopping at the first match when the user didn't set `g`. Capped at 10,000 matches. Group offsets come from `RegExpExecArray.indices`, so the matcher adds the `d` flag internally when the pattern has capturing groups (the UI doesn't expose it).
+- `lib/regexClient.ts` runs the matcher in `matcher.worker.ts` with a limit of `MATCH_LIMIT_MS`. `App.tsx` checks the syntax first with `syntaxError`, so an invalid pattern never reaches the worker.
+- The glue: `App.tsx` puts `extractGroupLabels(tokens)` in the `RegexRequest`, and its length is `runRegex`'s `groupCount`. So the tokenizer's count of capturing groups (`group-start` + `group-named`) limits how many groups the matcher reports. A tokenizer bug therefore shows up as missing or extra match columns.
+- Results arrive a moment after an edit, and until then the previous ones stay on screen (for at most 300 ms). `useRegexRun` returns them with the `request` they belong to; take the group labels from there, not from the current pattern.
 
 **Explanation pane:** `flattenTokens` (depth-tagged, pre-order) → `describeToken` from `lib/describe.ts` for each token. Indentation comes from depth. `describeToken` recurses into group children to build the group's summary line. `flattenTokens(tokens, flags)` tags each row with the flags in scope. A modifier group such as `(?i-ms:...)` is a `group-non` token, and `scopedFlags` applies its on/off letters to its children, so pass `ft.flags`, not the global flags, to `describeToken`. `tokenize(pattern, flags)` needs the flags too: `\u{…}`, `\p{…}` and surrogate pairs are single tokens only in Unicode mode, because without `u` JavaScript reads `\u{3}` as `uuu` and `😀+` repeats only the second half.
 

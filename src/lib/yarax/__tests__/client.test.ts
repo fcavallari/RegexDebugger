@@ -141,7 +141,8 @@ describe('createYaraClient', () => {
     expect(client.recall('a', OPTS, 'a')).toBeNull()
     workers[0].reply({ type: 'ready' })
     workers[0].reply(DONE)
-    expect(client.recall('a', OPTS, 'a')).toBe(await scan)
+    const done = await scan
+    expect(client.recall('a', OPTS, 'a')).toBe(done)
     expect(client.recall('a', OPTS, 'ab')).toBeNull()
     expect(client.recall('a', { ...OPTS, wide: true }, 'a')).toBeNull()
   })

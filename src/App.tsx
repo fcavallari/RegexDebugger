@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { PatternPane } from './components/PatternPane'
 import { InputPane, SAMPLE_INPUT } from './components/InputPane'
-import { MatchList, type GroupLabel } from './components/MatchList'
+import { MatchList } from './components/MatchList'
 import { ExplanationPane } from './components/ExplanationPane'
 import { TokenReference } from './components/TokenReference'
 import { YaraWorkbench } from './components/yarax/YaraWorkbench'
 import { Frame } from './components/Frame'
+import { useRegexRun } from './components/useRegexRun'
 import { tokenize, flattenTokens, extractGroupLabels, type Token } from './lib/explain'
-import { runRegex, RegexError } from './lib/matcher'
+import { syntaxError } from './lib/matcher'
 import type { MatchInfo } from './lib/matcher'
+import { MATCH_LIMIT_MS } from './lib/regexClient'
 import type { Span } from './components/Highlighter'
 import { DEFAULT_YARA_OPTIONS } from './lib/yarax/engine'
 import { YARA_DEFAULT_PATTERN, YARA_SAMPLE_INPUT } from './lib/yarax/samples'
 import { browserStorage, loadLayout, saveLayout } from './lib/layout'
 
 type Flavor = 'javascript' | 'yarax'
+
+const NO_MATCHES: MatchInfo[] = []
 
 const DEFAULT_PATTERN = '([A-Z]+)\\s+(/\\S+)\\s+HTTP/(\\d\\.\\d)'
 
@@ -68,24 +72,24 @@ export default function App() {
   const onFlag = (f: string, on: boolean) =>
     setFlags((prev) => (on ? [...new Set(prev + f)].join('') : prev.replace(f, '')))
 
-  const { error, tokens, groupLabels, matches, ms } = useMemo(() => {
-    const tokens: Token[] = pattern ? tokenize(pattern, flags) : []
-    const groupLabels: GroupLabel[] = extractGroupLabels(tokens)
-      .map((label, i) => ({ label, index: i + 1 }))
-    let error = ''
-    let matches: MatchInfo[] = []
-    let ms = 0
-    if (pattern) {
-      const t0 = performance.now()
-      try {
-        matches = runRegex(pattern, flags, input, groupLabels.length)
-      } catch (e) {
-        error = e instanceof RegexError ? e.message : String(e)
-      }
-      ms = performance.now() - t0
-    }
-    return { error, tokens, groupLabels, matches, ms }
-  }, [pattern, flags, input])
+  const tokens: Token[] = useMemo(() => (pattern ? tokenize(pattern, flags) : []), [pattern, flags])
+  const invalid = useMemo(() => syntaxError(pattern, flags), [pattern, flags])
+  const request = useMemo(
+    () => (pattern && !invalid ? { pattern, flags, input, groupLabels: extractGroupLabels(tokens) } : null),
+    [pattern, flags, input, tokens, invalid],
+  )
+  const run = useRegexRun(request)
+  const error = invalid || (run.status === 'done' ? run.error : '')
+  const matches = run.status === 'done' ? run.matches : NO_MATCHES
+  // Labels of the pattern the matches belong to, which may be the previous one.
+  const groupLabels = (run.status === 'done' ? run.request.groupLabels : []).map((label, i) => ({ label, index: i + 1 }))
+  const ms = run.status === 'done' ? run.ms : 0
+  const badge =
+    run.status === 'running'
+      ? '…'
+      : error || run.status === 'stopped' || run.status === 'unavailable'
+        ? '!'
+        : `${matches.length} in ${ms.toFixed(2)} ms`
 
   const patternSpans: Span[] = useMemo(() => {
     const spans: Span[] = flattenTokens(tokens).map(({ token }) => ({
@@ -159,9 +163,7 @@ export default function App() {
                   onClick={() => setTab('matches')}
                 >
                   Matches
-                  <span className="tab-badge">
-                    {error ? '!' : `${matches.length} in ${ms.toFixed(2)} ms`}
-                  </span>
+                  <span className="tab-badge">{badge}</span>
                 </button>
                 <button
                   className={'tab' + (tab === 'explain' ? ' tab-on' : '')}
@@ -171,11 +173,27 @@ export default function App() {
                 </button>
               </div>
               <div className="results-body">
-                {tab === 'matches'
-                  ? error
-                    ? <div className="empty error-empty">{error}</div>
-                    : <MatchList matches={matches} groupLabels={groupLabels} />
-                  : <ExplanationPane tokens={tokens} flags={flags} />}
+                {tab === 'explain' ? (
+                  <ExplanationPane tokens={tokens} flags={flags} />
+                ) : error ? (
+                  <div className="empty error-empty">{error}</div>
+                ) : run.status === 'running' ? (
+                  <div className="empty">Matching…</div>
+                ) : run.status === 'stopped' ? (
+                  <div className="empty error-empty">
+                    Matching stopped after {MATCH_LIMIT_MS / 1000} seconds. This pattern is too slow on this text: try a
+                    more specific pattern or a shorter text.
+                  </div>
+                ) : run.status === 'unavailable' ? (
+                  <div className="empty error-empty">
+                    The regex worker could not start: {run.reason}{' '}
+                    <button className="linkbtn" onClick={run.retry}>
+                      Retry
+                    </button>
+                  </div>
+                ) : (
+                  <MatchList matches={matches} groupLabels={groupLabels} />
+                )}
               </div>
             </section>
           }
