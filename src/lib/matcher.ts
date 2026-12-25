@@ -15,7 +15,16 @@ type IterMatch = RegExpExecArray & {
 
 const MAX_MATCHES = 10_000
 
-export class RegexError extends Error {}
+// Why the pattern doesn't compile, or '' if it does.
+export function syntaxError(pattern: string, flags: string): string {
+  try {
+    new RegExp(pattern, flags)
+    return ''
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return `Invalid regular expression: /${pattern}/${flags}\n${msg}`
+  }
+}
 
 export function runRegex(
   pattern: string,
@@ -24,31 +33,21 @@ export function runRegex(
   groupCount: number,
 ): MatchInfo[] {
   if (!pattern) return []
+  const invalid = syntaxError(pattern, flags)
+  if (invalid) throw new Error(invalid)
 
-  let source: string
-  let effectiveFlags: string
-  try {
-    const probe = new RegExp(pattern, flags)
-    source = probe.source
-    effectiveFlags = probe.flags
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    throw new RegexError(`Invalid regular expression: /${pattern}/${flags}\n${msg}`)
-  }
-
-  let iterFlags = effectiveFlags
+  let iterFlags = flags
   if (!iterFlags.includes('g')) iterFlags += 'g'
   if (groupCount > 0 && !iterFlags.includes('d')) iterFlags += 'd'
-  const force = new RegExp(source, iterFlags)
 
-  const iterator = text.matchAll(force) as Iterator<IterMatch>
-  let collected: IterMatch[] = []
-  let m = iterator.next()
-  while (!m.done && collected.length < MAX_MATCHES) {
-    collected.push(m.value as IterMatch)
-    m = iterator.next()
+  const iterator = text.matchAll(new RegExp(pattern, iterFlags)) as Iterator<IterMatch>
+  const limit = flags.includes('g') ? MAX_MATCHES : 1
+  const collected: IterMatch[] = []
+  while (collected.length < limit) {
+    const m = iterator.next()
+    if (m.done) break
+    collected.push(m.value)
   }
-  if (!effectiveFlags.includes('g')) collected = collected.slice(0, 1)
 
   return collected.map((it) => {
     const groups: GroupHit[] = []

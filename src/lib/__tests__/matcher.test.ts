@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { runRegex } from '../matcher'
+import { describe, expect, it, vi } from 'vitest'
+import { runRegex, syntaxError } from '../matcher'
 import { tokenize, extractGroupLabels } from '../explain'
 
 describe('runRegex', () => {
@@ -81,5 +81,24 @@ describe('runRegex', () => {
     expect(labels).toEqual(['x'])
     const r = runRegex(p, '', 'Ab', labels.length)
     expect(r[0].groups.map((g) => g.value)).toEqual(['b'])
+  })
+})
+
+describe('without the g flag', () => {
+  it('stops searching at the first match', () => {
+    const exec = vi.spyOn(RegExp.prototype, 'exec')
+    const matches = runRegex('a', '', 'aaaa', 0)
+    // Read before any assertion: the test runner uses regexes too.
+    const searches = exec.mock.calls.length
+    exec.mockRestore()
+    expect(matches).toHaveLength(1)
+    expect(searches).toBe(1)
+  })
+})
+
+describe('syntaxError', () => {
+  it('explains why a pattern does not compile', () => {
+    expect(syntaxError('(', 'g')).toMatch(/^Invalid regular expression: \/\(\/g\n/)
+    expect(syntaxError('(a)', 'g')).toBe('')
   })
 })

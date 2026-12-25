@@ -1,8 +1,8 @@
-// Runs Yara-X in a worker, so a slow scan can't freeze the page. The engine
-// can't be interrupted (its own setTimeoutMs has no effect in WebAssembly),
-// so the only way to stop a scan is to terminate the worker and load the
-// engine again in a new one.
+// Runs Yara-X in a worker, so a slow scan can't freeze the page. The engine's
+// own setTimeoutMs has no effect in WebAssembly, so a scan is stopped by
+// terminating the worker, and the next one loads the engine again.
 
+import { createRunner, type WorkerPort as Port, type WorkerReply as Reply } from '../workerRunner'
 import type { Diag, EngineResult, YaraOptions } from './engine'
 
 export const SCAN_LIMIT_MS = 2000
@@ -19,24 +19,19 @@ interface ScanDone {
   ms: number
 }
 
-export type WorkerReply =
-  | { type: 'ready' }
-  | { type: 'failed'; reason: string }
-  // Sent before the scan starts, so the warnings survive a stopped scan.
-  | { type: 'compiled'; warnings: Diag[] }
-  | ScanDone
+// Sent before the scan starts, so the warnings survive a stopped scan.
+interface Compiled {
+  type: 'compiled'
+  warnings: Diag[]
+}
+
+export type WorkerReply = Reply<ScanDone, Compiled>
+export type WorkerPort = Port<ScanRequest, WorkerReply>
 
 export type ScanOutcome = ScanDone | { type: 'stopped'; limitMs: number; warnings: Diag[] }
 
 export interface FinishedScan extends ScanRequest {
   outcome: ScanOutcome
-}
-
-export interface WorkerPort {
-  onmessage: ((e: MessageEvent<WorkerReply>) => void) | null
-  onerror: ((e: ErrorEvent) => void) | null
-  postMessage(request: ScanRequest): void
-  terminate(): void
 }
 
 export interface YaraClient {
@@ -48,87 +43,21 @@ export interface YaraClient {
   recall(pattern: string, opts: YaraOptions, input: string): FinishedScan | null
 }
 
-interface Job {
-  request: ScanRequest
-  onStart?: () => void
-  resolve: (scan: FinishedScan | null) => void
-  reject: (e: Error) => void
-}
-
 export function createYaraClient(spawn: () => WorkerPort, limitMs = SCAN_LIMIT_MS): YaraClient {
-  let worker: WorkerPort | null = null
-  let ready = false
-  let job: Job | null = null
+  const runner = createRunner<ScanRequest, ScanDone, Compiled>(spawn, limitMs)
   let last: FinishedScan | null = null
-  // The compiler's warnings for the running scan.
-  let warnings: Diag[] = []
-  // Set while the worker is scanning.
-  let limit: ReturnType<typeof setTimeout> | undefined
-
-  const takeJob = () => {
-    const taken = job
-    job = null
-    clearTimeout(limit)
-    limit = undefined
-    return taken
-  }
-
-  const dropWorker = () => {
-    if (worker) {
-      worker.onmessage = null
-      worker.onerror = null
-      worker.terminate()
-    }
-    worker = null
-    ready = false
-  }
-
-  const finish = (outcome: ScanOutcome) => {
-    const done = takeJob()
-    if (!done) return
-    last = { ...done.request, outcome }
-    done.resolve(last)
-  }
-
-  const fail = (reason: string) => {
-    dropWorker()
-    takeJob()?.reject(new Error(reason))
-  }
-
-  const start = () => {
-    if (!worker || !ready || !job) return
-    warnings = []
-    limit = setTimeout(() => {
-      dropWorker()
-      finish({ type: 'stopped', limitMs, warnings })
-    }, limitMs)
-    worker.postMessage(job.request)
-    job.onStart?.()
-  }
-
-  const ensureWorker = () => {
-    if (worker) return
-    worker = spawn()
-    worker.onmessage = ({ data }) => {
-      if (data.type === 'ready') {
-        ready = true
-        start()
-      } else if (data.type === 'failed') fail(data.reason)
-      else if (data.type === 'compiled') warnings = data.warnings
-      else finish(data)
-    }
-    worker.onerror = (e) => fail(e.message || 'the engine worker failed')
-  }
 
   return {
-    scan: (pattern, opts, input, onStart) =>
-      new Promise((resolve, reject) => {
-        if (limit !== undefined) dropWorker()
-        takeJob()?.resolve(null)
-        ensureWorker()
-        job = { request: { pattern, opts, input }, onStart, resolve, reject }
-        start()
-      }),
+    scan: async (pattern, opts, input, onStart) => {
+      let warnings: Diag[] = []
+      const onNote = (note: Compiled) => {
+        warnings = note.warnings
+      }
+      const end = await runner.run({ pattern, opts, input }, { onStart, onNote })
+      if (end === 'replaced') return null
+      last = { pattern, opts, input, outcome: end === 'stopped' ? { type: 'stopped', limitMs, warnings } : end }
+      return last
+    },
     recall: (pattern, opts, input) =>
       last && last.pattern === pattern && last.opts === opts && last.input === input ? last : null,
   }
