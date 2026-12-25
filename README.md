@@ -54,11 +54,11 @@ Before committing, run **typecheck → lint → test**:
 npx tsc -b && npm run lint && npm test
 ```
 
-Lint reports 2 existing `react(purity)` warnings in `src/App.tsx`. They are known and don't block a commit. New warnings should be fixed.
+Lint should report nothing. A warning fails the check that runs on every pull request.
 
 ## Deploy
 
-`npm run build` writes a self-contained static site to `dist/`: an `index.html`, a favicon, and hashed JS and CSS files under `assets/`. It's about 250 KB, or 75 KB gzipped. Upload that folder to any static host. You don't need a server runtime, environment variables, or SPA rewrite rules, because the app is a single page with no client-side routes.
+`npm run build` writes a self-contained static site to `dist/`: an `index.html`, a favicon, and hashed JS and CSS files under `assets/`. Without the Yara-X engine, it's about 335 KB, or 100 KB gzipped. Upload that folder to any static host. You don't need a server runtime, environment variables, or SPA rewrite rules, because the app is a single page with no client-side routes.
 
 The Yara-X engine is a separate, roughly 6 MB WebAssembly file (about 2 MB gzipped) in `assets/`. It's downloaded only when someone switches to the Yara-X flavor. Static hosts should serve `.wasm` as `application/wasm` (GitHub Pages, Netlify, Vercel and Cloudflare Pages do); otherwise the browser falls back to a slower load and logs a console warning.
 

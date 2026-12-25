@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { tokenize, flattenTokens, extractGroupLabels } from '../explain'
+import { tokenize, flattenTokens, extractGroupLabels, nestingDepth } from '../explain'
 
 describe('tokenize', () => {
   it('tokenizes a simple pattern into literals', () => {
@@ -147,8 +147,16 @@ describe('tokenize', () => {
       'name',
     ])
     expect(extractGroupLabels(tokenize('(?:a)(?=b)'))).toEqual([])
+    expect(extractGroupLabels(tokenize('(?<é>a)(?<名前>b)'))).toEqual(['é', '名前'])
   })
 
+  it('measures nesting without counting escapes, classes or siblings', () => {
+    expect(nestingDepth('a')).toBe(0)
+    expect(nestingDepth('(a)(b)')).toBe(1)
+    expect(nestingDepth('(a(?:b(?=c)))')).toBe(3)
+    expect(nestingDepth('\\([(((](a)')).toBe(1)
+    expect(nestingDepth('('.repeat(100_000) + ')'.repeat(100_000))).toBe(100_000)
+  })
 
   it('folds lazy quantifiers after groups', () => {
     const lazyStar = tokenize('(a)*?')
@@ -168,6 +176,8 @@ describe('tokenize', () => {
 
 describe('tokenize: escapes longer than two characters', () => {
   const texts = (p: string, flags = '') => tokenize(p, flags).map((t) => [t.type, t.text])
+  // What JavaScript itself makes of the pattern.
+  const native = (p: string, text: string) => new RegExp(p).test(text)
 
   it('keeps \\xHH and \\uHHHH whole, with their quantifier', () => {
     expect(texts('\\x41+\\u0042b')).toEqual([['escape-seq', '\\x41+'], ['escape-seq', '\\u0042'], ['literal', 'b']])
@@ -195,6 +205,40 @@ describe('tokenize: escapes longer than two characters', () => {
     for (const p of ['\\k<y>', '\\(?<y>\\k<y>', '[(?<y>]\\k<y>', '(?<=a)\\k<y>']) {
       expect(flattenTokens(tokenize(p)).some((t) => t.token.type === 'backref')).toBe(false)
     }
+  })
+
+  it('reads \\N as a backreference only if the pattern has that many groups', () => {
+    expect(texts('(a)\\1')[1]).toEqual(['backref', '\\1'])
+    expect(texts('\\1(a)')[0]).toEqual(['backref', '\\1'])
+    expect(tokenize('(?<y>a)(?:\\1)')[1].children?.[0].type).toBe('backref')
+    // An escaped (, a class and a non-capturing group don't count.
+    for (const p of ['\\1', '\\(\\1', '[(]\\1', '(?:a)\\1', '(?<=a)\\1']) {
+      expect(flattenTokens(tokenize(p)).some((t) => t.token.type === 'backref')).toBe(false)
+    }
+    // Unicode mode has no octal escapes.
+    expect(texts('(a)\\1', 'u')[1]).toEqual(['backref', '\\1'])
+  })
+
+  it('reads other \\N as octal, as JavaScript does', () => {
+    expect(native('^(a)\\2$', 'a\x02')).toBe(true)
+    expect(texts('(a)\\2')[1]).toEqual(['escape-seq', '\\2'])
+    expect(native('^\\101\\0$', 'A\0')).toBe(true)
+    expect(texts('\\101\\0+')).toEqual([['escape-seq', '\\101'], ['escape-seq', '\\0+']])
+    expect(texts('\\0', 'u')).toEqual([['escape-seq', '\\0']])
+    // Up to \377, and never an 8 or 9.
+    expect(native('^\\400$', ' 0')).toBe(true)
+    expect(texts('\\400')).toEqual([['escape-seq', '\\40'], ['literal', '0']])
+    expect(native('^(a)\\18$', 'a\x018')).toBe(true)
+    expect(texts('(a)\\18').slice(1)).toEqual([['escape-seq', '\\1'], ['literal', '8']])
+    expect(native('^\\8$', '8')).toBe(true)
+    expect(texts('\\8')).toEqual([['literal', '\\8']])
+  })
+
+  it('keeps \\cX whole, and reads \\c before anything else as a backslash', () => {
+    expect(native('^\\cA$', '\x01')).toBe(true)
+    expect(texts('\\cA+b')).toEqual([['escape-seq', '\\cA+'], ['literal', 'b']])
+    expect(native('^\\c1$', '\\c1')).toBe(true)
+    expect(texts('\\c1')).toEqual([['literal', '\\'], ['literal', 'c'], ['literal', '1']])
   })
 
   it('reports a trailing backslash once', () => {
