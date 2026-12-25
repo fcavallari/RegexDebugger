@@ -13,7 +13,12 @@ type IterMatch = RegExpExecArray & {
   indices: (readonly (readonly [number, number] | undefined)[])
 }
 
-const MAX_MATCHES = 10_000
+// The most matches either flavor reports.
+export const MAX_MATCHES = 10_000
+
+export function matchBadge(count: number, ms: number): string {
+  return `${count}${count >= MAX_MATCHES ? '+' : ''} in ${ms.toFixed(2)} ms`
+}
 
 // Why the pattern doesn't compile, or '' if it does.
 export function syntaxError(pattern: string, flags: string): string {

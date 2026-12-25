@@ -14,13 +14,17 @@ function escapeHtml(s: string): string {
 }
 
 function buildHtml(text: string, spans: Span[]): string {
-  if (text.length === 0) return ''
-
   const MAX = 200000
   const n = Math.min(text.length, MAX)
   let color: (string | null)[] = new Array(n).fill(null)
   let len: number[] = new Array(n).fill(Infinity)
+  // Empty spans color no character; they become an empty element in between.
+  const marks = new Map<number, string>()
   for (const s of spans) {
+    if (s.start === s.end) {
+      marks.set(s.start, `<span class="${s.className}"></span>`)
+      continue
+    }
     const start = Math.max(0, Math.min(s.start, n))
     const end = Math.max(start, Math.min(s.end, n))
     for (let p = start; p < end; p++) {
@@ -31,17 +35,20 @@ function buildHtml(text: string, spans: Span[]): string {
     }
   }
 
-  let html = ''
+  let html = marks.get(0) ?? ''
   let i = 0
   while (i < n) {
     const c = color[i]
     let j = i + 1
-    while (j < n && color[j] === c) j++
+    while (j < n && color[j] === c && !marks.has(j)) j++
     const chunk = escapeHtml(text.slice(i, j))
     html += c === null ? chunk : `<span class="${c}">${chunk}</span>`
+    html += marks.get(j) ?? ''
     i = j
   }
   if (text.length > n) html += escapeHtml(text.slice(n))
+  // A mark on an empty last line needs something after it to give it a line.
+  else if (marks.has(n) && (n === 0 || text[n - 1] === '\n')) html += '\n'
   return html
 }
 

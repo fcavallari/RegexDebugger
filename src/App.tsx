@@ -15,8 +15,9 @@ import {
   tokenize,
   type Token,
 } from './lib/explain'
-import { syntaxError } from './lib/matcher'
+import { matchBadge, syntaxError } from './lib/matcher'
 import type { MatchInfo } from './lib/matcher'
+import { matchSpans } from './lib/matchSpans'
 import { MATCH_LIMIT_MS } from './lib/regexClient'
 import type { Span } from './components/Highlighter'
 import { DEFAULT_YARA_OPTIONS } from './lib/yarax/engine'
@@ -47,20 +48,15 @@ const TOKEN_CLASS: Record<Token['type'], string> = {
 }
 
 function buildInputSpans(matches: MatchInfo[]): Span[] {
-  const spans: Span[] = []
-  for (const m of matches) {
-    spans.push({ start: m.index, end: m.index + m.text.length, className: 'hl-match' })
-    m.groups.forEach((g, i) => {
-      if (g.value !== null && g.offset >= 0) {
-        spans.push({
-          start: g.offset,
-          end: g.offset + g.value.length,
-          className: `hl-g${i % 8}`,
-        })
-      }
-    })
-  }
-  return spans
+  return matchSpans(
+    matches.map((m) => ({
+      start: m.index,
+      end: m.index + m.text.length,
+      groups: m.groups.map((g) =>
+        g.value !== null && g.offset >= 0 ? { start: g.offset, end: g.offset + g.value.length } : null,
+      ),
+    })),
+  )
 }
 
 export default function App() {
@@ -97,7 +93,7 @@ export default function App() {
       ? '…'
       : error || run.status === 'stopped' || run.status === 'unavailable'
         ? '!'
-        : `${matches.length} in ${ms.toFixed(2)} ms`
+        : matchBadge(matches.length, ms)
 
   const patternSpans: Span[] = useMemo(() => {
     const spans: Span[] = flattenTokens(tokens).map(({ token }) => ({

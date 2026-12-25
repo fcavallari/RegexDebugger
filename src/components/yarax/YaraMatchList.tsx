@@ -1,5 +1,7 @@
 import type { YaraMatch } from '../../lib/yarax/engine'
 import { showBytes } from '../../lib/yarax/bytes'
+import { ListEnd } from '../ListEnd'
+import { useRows } from '../useRows'
 
 export function YaraMatchList({
   matches,
@@ -10,6 +12,7 @@ export function YaraMatchList({
   bytes: Uint8Array
   wideHint: boolean
 }) {
+  const { rows, showMore } = useRows(matches)
   if (matches.length === 0) {
     return (
       <div className="empty">
@@ -35,7 +38,7 @@ export function YaraMatchList({
           </tr>
         </thead>
         <tbody>
-          {matches.map((m, i) => {
+          {rows.map((m, i) => {
             const text = showBytes(bytes.slice(m.offset, m.offset + m.length))
             return (
               <tr key={i}>
@@ -50,6 +53,7 @@ export function YaraMatchList({
           })}
         </tbody>
       </table>
+      <ListEnd shown={rows.length} total={matches.length} onMore={showMore} />
     </div>
   )
 }

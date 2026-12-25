@@ -1,5 +1,7 @@
 import type { MatchInfo } from '../lib/matcher'
 import { groupColor } from '../lib/colors'
+import { ListEnd } from './ListEnd'
+import { useRows } from './useRows'
 
 export interface GroupLabel {
   label: string
@@ -7,6 +9,7 @@ export interface GroupLabel {
 }
 
 export function MatchList({ matches, groupLabels }: { matches: MatchInfo[]; groupLabels: GroupLabel[] }) {
+  const { rows, showMore } = useRows(matches)
   if (matches.length === 0) {
     return <div className="empty">No matches found.</div>
   }
@@ -32,11 +35,15 @@ export function MatchList({ matches, groupLabels }: { matches: MatchInfo[]; grou
           </tr>
         </thead>
         <tbody>
-          {matches.map((m, mi) => (
+          {rows.map((m, mi) => (
             <tr key={mi}>
               <td className="mcol">
                 <div className="idx">#{mi + 1}</div>
-                <div className="mtext" title={m.text}>{m.text}</div>
+                {m.text === '' ? (
+                  <div className="mtext mtext-empty">(empty)</div>
+                ) : (
+                  <div className="mtext" title={m.text}>{m.text}</div>
+                )}
               </td>
               {groupLabels.map((g) => {
                 const hit = m.groups[g.index - 1]
@@ -57,6 +64,7 @@ export function MatchList({ matches, groupLabels }: { matches: MatchInfo[]; grou
           ))}
         </tbody>
       </table>
+      <ListEnd shown={rows.length} total={matches.length} onMore={showMore} />
     </div>
   )
 }
