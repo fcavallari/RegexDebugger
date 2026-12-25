@@ -14,7 +14,7 @@
 | Test | `npx vitest run` |
 | Build | `npm run build` |
 
-Run in order before committing: **typecheck → lint → test**.
+Run in order before committing: **typecheck → lint → test**. `.github/workflows/checks.yml` runs the same steps and a build on every pull request; there, a lint warning fails the check.
 
 ## Source layout
 - `src/lib/` — pure logic (regex engine, tokenizer)
