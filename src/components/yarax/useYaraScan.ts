@@ -1,75 +1,79 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  loadEngine,
-  loadedEngine,
-  runYara,
-  type EngineResult,
-  type YaraModule,
-  type YaraOptions,
-} from '../../lib/yarax/engine'
+import { useEffect, useRef, useState } from 'react'
+import type { Diag, EngineResult, YaraOptions } from '../../lib/yarax/engine'
+import { yaraClient, type FinishedScan, type YaraClient } from '../../lib/yarax/client'
 
 export type ScanState =
   | { status: 'loading' }
   | { status: 'unavailable'; reason: string; retry: () => void }
+  | { status: 'scanning' }
+  // The scan ran past the time limit.
+  | { status: 'stopped'; limitMs: number; warnings: Diag[] }
   // `fresh` is false while the shown result is still the one for an
-  // earlier pattern or options (during the debounce after an edit).
+  // earlier pattern or options (until the scan after an edit finishes).
   | { status: 'ready'; result: EngineResult; ms: number; fresh: boolean }
 
-export interface EngineSource {
-  load: () => Promise<YaraModule>
-  loaded: () => YaraModule | null
-}
-
-const DEFAULT_ENGINE: EngineSource = { load: loadEngine, loaded: loadedEngine }
 const DEBOUNCE_MS = 150
+// How long a scan may run before the previous result makes way for a
+// "Scanning…" note.
+const PATIENCE_MS = 300
 
 export function useYaraScan(
   pattern: string,
   opts: YaraOptions,
   input: string,
-  engine: EngineSource = DEFAULT_ENGINE,
+  client: YaraClient = yaraClient,
 ): ScanState {
-  const [mod, setMod] = useState<YaraModule | null>(engine.loaded)
   const [failure, setFailure] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  const [scan, setScan] = useState<{ result: EngineResult; ms: number; pattern: string; opts: YaraOptions } | null>(null)
-  const scanned = useRef(false)
+  const [scan, setScan] = useState<FinishedScan | 'scanning' | null>(() => client.recall(pattern, opts, input))
+  const started = useRef(false)
 
   useEffect(() => {
-    if (mod) return
+    if (failure) return
+    const first = !started.current
+    started.current = true
     let live = true
-    engine.load().then(
-      (m) => live && setMod(m),
-      (e: unknown) => live && setFailure(e instanceof Error ? e.message : String(e)),
-    )
+    let patience: ReturnType<typeof setTimeout> | undefined
+    const run = () => {
+      const known = client.recall(pattern, opts, input)
+      if (known) {
+        setScan(known)
+        return
+      }
+      const onStart = () => {
+        if (live) patience = setTimeout(() => setScan('scanning'), PATIENCE_MS)
+      }
+      client.scan(pattern, opts, input, onStart).then(
+        (done) => {
+          clearTimeout(patience)
+          if (live && done) setScan(done)
+        },
+        (e: unknown) => {
+          clearTimeout(patience)
+          if (live) setFailure(e instanceof Error ? e.message : String(e))
+        },
+      )
+    }
+    const debounce = first ? undefined : setTimeout(run, DEBOUNCE_MS)
+    if (first) run()
     return () => {
       live = false
+      clearTimeout(debounce)
+      clearTimeout(patience)
     }
-  }, [mod, engine, attempt])
+  }, [client, pattern, opts, input, failure])
 
-  useLayoutEffect(() => {
-    if (!mod) return
-    const run = () => {
-      const t0 = performance.now()
-      const result = runYara(mod, pattern, opts, input)
-      setScan({ result, ms: performance.now() - t0, pattern, opts })
-    }
-    if (!scanned.current) {
-      scanned.current = true
-      run()
-      return
-    }
-    const timer = setTimeout(run, DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [mod, pattern, opts, input])
-
-  if (failure) {
-    const retry = () => {
-      setFailure('')
-      setAttempt((n) => n + 1)
-    }
-    return { status: 'unavailable', reason: failure, retry }
-  }
+  if (failure) return { status: 'unavailable', reason: failure, retry: () => setFailure('') }
   if (!scan) return { status: 'loading' }
-  return { status: 'ready', result: scan.result, ms: scan.ms, fresh: scan.pattern === pattern && scan.opts === opts }
+  if (scan === 'scanning') return { status: 'scanning' }
+  if (scan.outcome.type === 'stopped') {
+    // An edit may have made it fast enough, so don't keep calling it too slow.
+    if (scan.pattern !== pattern || scan.opts !== opts || scan.input !== input) return { status: 'scanning' }
+    return { status: 'stopped', limitMs: scan.outcome.limitMs, warnings: scan.outcome.warnings }
+  }
+  return {
+    status: 'ready',
+    result: scan.outcome.result,
+    ms: scan.outcome.ms,
+    fresh: scan.pattern === pattern && scan.opts === opts,
+  }
 }

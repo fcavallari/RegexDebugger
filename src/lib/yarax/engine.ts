@@ -225,6 +225,7 @@ export function runYara(
   pattern: string,
   opts: YaraOptions,
   input: string,
+  onCompiled?: (warnings: Diag[]) => void,
 ): EngineResult {
   if (!pattern) return { matches: [], errors: [], warnings: [] }
   if (/[\r\n]/.test(pattern)) {
@@ -255,6 +256,7 @@ export function runYara(
     const scanner = rules.scanner()
     owned.push(scanner)
     scanner.setMaxMatchesPerPattern(MAX_MATCHES)
+    onCompiled?.(warnings)
     const result = scanner.scan(new TextEncoder().encode(input))
     const matches = result.matches
       .flatMap((r) => r.patterns)
@@ -273,25 +275,4 @@ export function runYara(
       }
     }
   }
-}
-
-let loading: Promise<YaraModule> | null = null
-let loaded: YaraModule | null = null
-
-export function loadedEngine(): YaraModule | null {
-  return loaded
-}
-
-export function loadEngine(): Promise<YaraModule> {
-  if (!loading) {
-    loading = import('@virustotal/yara-x').then(async (mod) => {
-      await mod.default()
-      loaded = mod as unknown as YaraModule
-      return loaded
-    })
-    loading.catch(() => {
-      loading = null
-    })
-  }
-  return loading
 }
