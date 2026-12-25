@@ -8,6 +8,8 @@ import { YaraAnalysis } from './YaraAnalysis'
 import { analysisBadge, analyzePattern, costOf } from '../../lib/yarax/analyze'
 import { useYaraScan } from './useYaraScan'
 import { formatDiag, type YaraMatch, type YaraOptions } from '../../lib/yarax/engine'
+import { matchBadge } from '../../lib/matcher'
+import { matchSpans } from '../../lib/matchSpans'
 import { mapBytes } from '../../lib/yarax/bytes'
 import { YARA_SAMPLE_INPUT } from '../../lib/yarax/samples'
 import type { Layout } from '../../lib/layout'
@@ -65,11 +67,12 @@ export function YaraWorkbench({
 
   const inputSpans: Span[] = useMemo(
     () =>
-      matches.map((m) => ({
-        start: map.charStart(m.offset),
-        end: map.charEnd(m.offset + m.length),
-        className: 'hl-match',
-      })),
+      matchSpans(
+        matches
+          .map((m) => ({ start: map.charStart(m.offset), end: map.charEnd(m.offset + m.length) }))
+          // Yara-X has no empty matches: this one lies past the end of a just shortened text.
+          .filter((m) => m.start < m.end),
+      ),
     [matches, map],
   )
 
@@ -78,7 +81,7 @@ export function YaraWorkbench({
       ? '…'
       : scan.status !== 'ready' || errors.length
         ? '!'
-        : `${matches.length} in ${scan.ms.toFixed(2)} ms`
+        : matchBadge(matches.length, scan.ms)
 
   return (
     <Frame

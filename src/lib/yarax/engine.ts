@@ -1,3 +1,5 @@
+import { MAX_MATCHES } from '../matcher'
+
 export interface YaraOptions {
   i: boolean
   s: boolean
@@ -66,7 +68,6 @@ interface YaraScanner {
 
 export const RULE_PREFIX = 'rule t { strings: $a = /'
 const GUTTER = 4
-const MAX_MATCHES = 10_000
 
 export function buildRuleSource(pattern: string, opts: YaraOptions): string {
   const suffix = (opts.i ? 'i' : '') + (opts.s ? 's' : '')
