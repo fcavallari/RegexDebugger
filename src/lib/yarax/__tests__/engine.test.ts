@@ -173,6 +173,32 @@ describe('runYara', () => {
     expect(r.matches.map((m) => m.offset)).toEqual([1, 3, 5])
   })
 
+  it('hands over the warnings before it starts to scan', () => {
+    const steps: string[] = []
+    const spy = {
+      Compiler: class {
+        warnings = [REDUNDANT]
+        addSource() {}
+        build() {
+          return {
+            scanner: () => ({
+              setMaxMatchesPerPattern() {},
+              scan: () => {
+                steps.push('scan')
+                return { matches: [] }
+              },
+              free() {},
+            }),
+            free() {},
+          }
+        }
+        free() {}
+      },
+    } as unknown as YaraModule
+    runYara(spy, 'abc', opts(), '', (warnings) => steps.push(...warnings.map((w) => w.code)))
+    expect(steps).toEqual(['redundant_modifier', 'scan'])
+  })
+
   it('applies suffixes and modifiers', () => {
     expect(runYara(mod, 'abc', opts({ nocase: true }), 'xABC').matches).toEqual([
       { offset: 1, length: 3 },

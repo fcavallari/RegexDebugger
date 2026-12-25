@@ -45,10 +45,15 @@ export function YaraWorkbench({
   const fresh = scan.status === 'ready' && scan.fresh
   const errors = result?.errors ?? []
   const rejected = fresh && errors.length > 0
-  const warnings = result?.warnings ?? []
+  // A stopped scan still compiled, so its warnings hold.
+  const stoppedWarnings = scan.status === 'stopped' ? scan.warnings : null
+  const warnings = result?.warnings ?? stoppedWarnings ?? []
   const matches = result?.matches ?? NO_MATCHES
   const analysis = useMemo(() => analyzePattern(pattern, opts), [pattern, opts])
-  const diags = useMemo(() => (result && fresh ? [...result.errors, ...result.warnings] : null), [result, fresh])
+  const diags = useMemo(
+    () => (result && fresh ? [...result.errors, ...result.warnings] : stoppedWarnings),
+    [result, fresh, stoppedWarnings],
+  )
   const cost = useMemo(() => costOf(analysis, diags, opts.wide), [analysis, diags, opts.wide])
   const atomSpans = useMemo(
     () =>
@@ -69,9 +74,9 @@ export function YaraWorkbench({
   )
 
   const badge =
-    scan.status === 'loading'
+    scan.status === 'loading' || scan.status === 'scanning'
       ? '…'
-      : scan.status === 'unavailable' || errors.length
+      : scan.status !== 'ready' || errors.length
         ? '!'
         : `${matches.length} in ${scan.ms.toFixed(2)} ms`
 
@@ -118,6 +123,13 @@ export function YaraWorkbench({
                 <button className="linkbtn" onClick={scan.retry}>
                   Retry
                 </button>
+              </div>
+            ) : scan.status === 'scanning' ? (
+              <div className="empty">Scanning…</div>
+            ) : scan.status === 'stopped' ? (
+              <div className="empty error-empty">
+                Scan stopped after {scan.limitMs / 1000} seconds. This pattern is too slow on this text: try a more
+                specific pattern or a shorter text.
               </div>
             ) : errors.length ? (
               <div className="empty error-empty yerr">{errors.map(formatDiag).join('\n')}</div>
