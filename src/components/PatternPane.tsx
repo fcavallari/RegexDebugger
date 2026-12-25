@@ -15,6 +15,7 @@ export function PatternPane({
   flags,
   spans,
   error,
+  note,
   onPattern,
   onFlag,
 }: {
@@ -22,6 +23,7 @@ export function PatternPane({
   flags: string
   spans: Span[]
   error: string
+  note?: string
   onPattern: (v: string) => void
   onFlag: (f: string, on: boolean) => void
 }) {
@@ -38,6 +40,7 @@ export function PatternPane({
         spans={spans}
         error={error}
       />
+      {note && <div className="infobox">{note}</div>}
       {error && <div className="errorbox">{error}</div>}
       <footer className="flagbar">
         {FLAGS.map((f) => (

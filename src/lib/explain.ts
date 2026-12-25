@@ -49,6 +49,10 @@ export function isLazy(q: string): boolean {
   return q.length > 1 && q.endsWith('?')
 }
 
+export function groupName(t: Token): string | undefined {
+  return t.type === 'group-named' ? /^\(\?<([^>]+)>/.exec(t.text)?.[1] : undefined
+}
+
 export function groupModifiers(t: Token): { on: string; off: string } | null {
   if (t.type !== 'group-non') return null
   const m = MODIFIER_HEAD.exec(t.text)
@@ -131,16 +135,30 @@ const CODE_ESCAPE_UNICODE =
   /^\\(?:u[dD][89abAB][\dA-Fa-f]{2}\\u[dD][c-fC-F][\dA-Fa-f]{2}|u\{0*(?:10|[\dA-Fa-f])?[\dA-Fa-f]{1,4}\}|x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4})/
 const PROPERTY_ESCAPE = /^\\[pP]\{[^}]*\}/
 const NAMED_BACKREF = /^\\k<[^>]*>/
+const NUMBERED_BACKREF = /^\\[1-9]\d*/
+const CONTROL_LETTER = /^\\c[A-Za-z]/
+// Only outside Unicode mode: octal up to \377, and \c before a digit or _ in a class.
+const OCTAL_ESCAPE = /^\\(?:[0-3][0-7]{0,2}|[4-7][0-7]?)/
+const CONTROL_IN_CLASS = /^\\c\w/
 
 export function isUnicodeMode(flags: string): boolean {
   return /[uv]/.test(flags)
 }
 
-// The \xHH, \uHHHH, \u{…} or \p{…} escape at `i`, if there is one. Without
-// Unicode mode, JavaScript reads \u{3} as `u` three times and \p as `p`.
-export function longEscape(src: string, i: number, unicode: boolean): { kind: 'code' | 'property'; text: string } | null {
+// The \xHH, \uHHHH, \u{…}, \cX, octal or \p{…} escape at `i`, if there is
+// one. Without Unicode mode, JavaScript reads \u{3} as `u` three times and \p
+// as `p`. Outside a class, check for a backreference before reading \N as octal.
+export function longEscape(
+  src: string,
+  i: number,
+  unicode: boolean,
+  inClass = false,
+): { kind: 'code' | 'property'; text: string } | null {
   const rest = src.slice(i)
-  const code = (unicode ? CODE_ESCAPE_UNICODE : CODE_ESCAPE).exec(rest)
+  const code =
+    (unicode ? CODE_ESCAPE_UNICODE : CODE_ESCAPE).exec(rest) ??
+    (inClass && !unicode ? CONTROL_IN_CLASS : CONTROL_LETTER).exec(rest) ??
+    (unicode ? null : OCTAL_ESCAPE.exec(rest))
   if (code) return { kind: 'code', text: code[0] }
   const property = unicode ? PROPERTY_ESCAPE.exec(rest) : null
   return property && { kind: 'property', text: property[0] }
@@ -153,18 +171,47 @@ function charAt(src: string, i: number, unicode: boolean): string {
   return c.length === 2 && !unicode && QUANTIFIER_AHEAD.test(src.slice(i + 2)) ? src[i] : c
 }
 
-// \k<name> is a backreference only if the pattern has a named group (or in
-// Unicode mode); otherwise \k is the letter k.
-function hasNamedGroup(pattern: string): boolean {
-  return /\(\?<[^=!]/.test(pattern.replace(/\\[^]|\[(?:\\[^]|[^\]\\])*\]/g, ''))
+// The pattern without its escapes and classes, so every ( left opens a group.
+function bare(pattern: string): string {
+  return pattern.replace(/\\[^]|\[(?:\\[^]|[^\]\\])*\]/g, '')
+}
+
+// The deepest nesting the app tokenizes. The functions here and in describe.ts
+// recurse into groups, so a few thousand levels overflow the stack.
+export const MAX_NESTING = 200
+
+export function nestingDepth(pattern: string): number {
+  let depth = 0
+  let deepest = 0
+  for (const c of bare(pattern)) {
+    if (c === '(') deepest = Math.max(deepest, ++depth)
+    else if (c === ')') depth--
+  }
+  return deepest
+}
+
+interface Mode {
+  unicode: boolean
+  // \k<name> is a backreference only if the pattern has a named group (or in
+  // Unicode mode); otherwise \k is the letter k.
+  namedRefs: boolean
+  // \N is a backreference only if the pattern has that many capturing groups
+  // (or in Unicode mode); otherwise it is an octal escape or a digit.
+  maxRef: number
 }
 
 export function tokenize(pattern: string, flags = ''): Token[] {
   const unicode = isUnicodeMode(flags)
-  return tokenizeIn(pattern, unicode, unicode || hasNamedGroup(pattern))
+  const src = bare(pattern)
+  return tokenizeIn(pattern, {
+    unicode,
+    namedRefs: unicode || /\(\?<[^=!]/.test(src),
+    maxRef: unicode ? Infinity : (src.match(/\((?!\?)|\(\?<[^=!]/g)?.length ?? 0),
+  })
 }
 
-function tokenizeIn(src: string, unicode: boolean, namedRefs: boolean): Token[] {
+function tokenizeIn(src: string, mode: Mode): Token[] {
+  const { unicode, namedRefs, maxRef } = mode
   const out: Token[] = []
   let i = 0
   while (i < src.length) {
@@ -173,8 +220,20 @@ function tokenizeIn(src: string, unicode: boolean, namedRefs: boolean): Token[] 
     if (ch === '\\') {
       const next = src[i + 1]
       const long = longEscape(src, i, unicode)
-      const named = namedRefs ? NAMED_BACKREF.exec(src.slice(i)) : null
-      if (next === undefined) {
+      const numbered = NUMBERED_BACKREF.exec(src.slice(i))
+      const ref =
+        numbered && Number(numbered[0].slice(1)) <= maxRef
+          ? numbered
+          : namedRefs
+            ? NAMED_BACKREF.exec(src.slice(i))
+            : null
+      if (ref) {
+        const end = i + ref[0].length
+        out.push({ type: 'backref', text: ref[0], start: i, end })
+        i = end
+        continue
+      } else if (next === undefined || (next === 'c' && !long)) {
+        // JavaScript reads \c before a non-letter as a backslash, then a c.
         out.push({ type: 'literal', text: '\\', start: i, end: i + 1 })
         i++
         continue
@@ -182,17 +241,6 @@ function tokenizeIn(src: string, unicode: boolean, namedRefs: boolean): Token[] 
         const end = i + long.text.length
         out.push({ type: long.kind === 'code' ? 'escape-seq' : 'meta-class', text: long.text, start: i, end })
         i = end
-        continue
-      } else if (named) {
-        const end = i + named[0].length
-        out.push({ type: 'backref', text: named[0], start: i, end })
-        i = end
-        continue
-      } else if (/\d/.test(next)) {
-        let j = i + 1
-        while (j + 1 < src.length && /\d/.test(src[j + 1])) j++
-        out.push({ type: 'backref', text: src.slice(i, j + 1), start: i, end: j + 1 })
-        i = j + 1
         continue
       } else if ('dDwWsS'.includes(next)) {
         out.push({ type: 'meta-class', text: src.slice(i, i + 2), start: i, end: i + 2 })
@@ -228,7 +276,7 @@ function tokenizeIn(src: string, unicode: boolean, namedRefs: boolean): Token[] 
         out.push({ type, text: src.slice(i, i + len), start: i, end: src.length })
         i = src.length
       } else {
-        const children = tokenizeIn(src.slice(i + len, j), unicode, namedRefs).map((c) => shift(c, i + len))
+        const children = tokenizeIn(src.slice(i + len, j), mode).map((c) => shift(c, i + len))
         out.push({ type, text: src.slice(i, i + len), start: i, end: j + 1, children })
         i = j + 1
       }
@@ -321,8 +369,7 @@ export function extractGroupLabels(tokens: Token[]): string[] {
     for (const t of ts) {
       if (t.type === 'group-start' || t.type === 'group-named') {
         n++
-        const name = t.text.match(/\(\?<([a-zA-Z_$][a-zA-Z0-9_$]*)>/)?.[1]
-        labels.push(name ?? `Group ${n}`)
+        labels.push(groupName(t) ?? `Group ${n}`)
       }
       if (t.children) walk(t.children)
     }

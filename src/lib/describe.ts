@@ -1,4 +1,4 @@
-import { groupModifiers, isLazy, isUnicodeMode, longEscape, scopedFlags, type Token } from './explain'
+import { groupModifiers, groupName, isLazy, isUnicodeMode, longEscape, scopedFlags, type Token } from './explain'
 
 const CONTROL: Record<string, string> = {
   '\\n': 'a line feed',
@@ -54,13 +54,21 @@ function charText(c: string): string {
   return isHalf(c) ? `the UTF-16 code unit 0x${hex4(c.charCodeAt(0))}` : `"${c}"`
 }
 
+// The character of a \cX or octal escape.
+function legacyChar(esc: string): string | null {
+  const octal = /^\\([0-7]{1,3})$/.exec(esc)
+  if (octal) return String.fromCharCode(parseInt(octal[1], 8))
+  return /^\\c\w$/.test(esc) ? String.fromCharCode(esc.charCodeAt(2) % 32) : null
+}
+
 function longEscapeText(esc: string): string | null {
+  const legacy = legacyChar(esc)
   const long = longEscape(esc, 0, true)
-  if (!long) return null
-  if (long.kind === 'property') {
+  if (!legacy && !long) return null
+  if (long?.kind === 'property') {
     return `a character ${esc[1] === 'p' ? 'with' : 'without'} the Unicode property ${esc.slice(3, -1)}`
   }
-  const c = esc.replace(/\\[xu]\{?([\dA-Fa-f]+)\}?/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+  const c = legacy ?? esc.replace(/\\[xu]\{?([\dA-Fa-f]+)\}?/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
   if (isHalf(c)) return `${charText(c)} (${esc})`
   const visible = /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(c)
   return `the character ${visible ? `"${c}"` : `U+${hex4(c.codePointAt(0)!)}`} (${esc})`
@@ -72,8 +80,10 @@ function classEscape(esc: string): string {
 }
 
 function classAtom(body: string, i: number, unicode: boolean): string {
-  const long = longEscape(body, i, unicode)
+  const long = longEscape(body, i, unicode, true)
   if (long) return long.text
+  // \c before anything else is a backslash, then a c.
+  if (body.startsWith('\\c', i)) return '\\'
   const at = body[i] === '\\' && i + 1 < body.length ? i + 1 : i
   return body.slice(i, at) + (unicode ? String.fromCodePoint(body.codePointAt(at)!) : body[at])
 }
@@ -83,7 +93,7 @@ function rangeEnd(atom: string): string | null {
   if (atom.length === 1 || atom[0] !== '\\') return atom
   const long = longEscape(atom, 0, true)
   if (META[atom] || long?.kind === 'property') return null
-  return long || CONTROL[atom] || atom === '\\b' ? atom : atom.slice(1)
+  return long || legacyChar(atom) || CONTROL[atom] || atom === '\\b' ? atom : atom.slice(1)
 }
 
 function describeClass(text: string, unicode: boolean): string {
@@ -177,7 +187,7 @@ export function describeToken(t: Token, flags = ''): string {
   if (t.type.startsWith('group-')) {
     const childFlags = scopedFlags(flags, t)
     const inner = (t.children ?? []).map((c) => describeToken(c, childFlags)).join(' ')
-    const name = t.text.match(/\(\?<([a-zA-Z_$][a-zA-Z0-9_$]*)>/)?.[1]
+    const name = groupName(t)
     let label = ''
     if (t.type === 'group-start') {
       label = inner ? `a group capturing: ${inner}` : 'an empty group'

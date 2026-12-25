@@ -20,7 +20,7 @@ describe('describeToken', () => {
   })
 
   it('describes backreferences', () => {
-    expect(first('\\1')).toBe('the text captured by group 1')
+    expect(last('(a)\\1')).toBe('the text captured by group 1')
   })
 
   it('describes character classes with negation and ranges', () => {
@@ -50,7 +50,7 @@ describe('describeToken', () => {
   it('describes quantified non-literal atoms', () => {
     expect(first('\\d+')).toBe('a digit (0-9), one or more times')
     expect(first('[ab]*')).toBe('one of "a" or "b", zero or more times')
-    expect(first('\\1?')).toBe('the text captured by group 1, zero or one times')
+    expect(last('(a)\\1?')).toBe('the text captured by group 1, zero or one times')
     expect(first('\\n{2}')).toBe('a line feed, exactly 2 times')
   })
 
@@ -148,6 +148,30 @@ describe('describeToken: escapes longer than two characters', () => {
     expect(only('\\u{1F600}', 'u')).toEqual(['the character "😀" (\\u{1F600})'])
     expect(only('\\x00')).toEqual(['the character U+0000 (\\x00)'])
     expect(only('\\ud83d')).toEqual(['the UTF-16 code unit 0xD83D (\\ud83d)'])
+  })
+
+  it('names the character of an octal or control escape', () => {
+    expect(only('\\0')).toEqual(['a null character'])
+    expect(only('\\0', 'u')).toEqual(['a null character'])
+    expect(only('\\101')).toEqual(['the character "A" (\\101)'])
+    expect(only('(a)\\2+')[1]).toBe('the character U+0002 (\\2), one or more times')
+    expect(only('\\8')).toEqual(['matches "8"'])
+    expect(only('\\cA')).toEqual(['the character U+0001 (\\cA)'])
+    expect(only('\\c1')[0]).toBe('matches "\\"')
+  })
+
+  it('reads octal and control escapes inside a class', () => {
+    expect(new RegExp('^[\\101\\cA\\c1]{3}$').test('A\x01\x11')).toBe(true)
+    expect(only('[\\101\\cA]')).toEqual(['one of the character "A" (\\101) or the character U+0001 (\\cA)'])
+    // A digit or _ after \c counts only inside a class.
+    expect(only('[\\c1]')).toEqual(['one of the character U+0011 (\\c1)'])
+    expect(only('[\\1-\\37]')).toEqual(['one of "\\1-\\37"'])
+    expect(new RegExp('^[\\c!]{3}$').test('\\c!')).toBe(true)
+    expect(only('[\\c!]')).toEqual(['one of "\\", "c", or "!"'])
+  })
+
+  it('keeps group names outside ASCII', () => {
+    expect(only('(?<é>a)')).toEqual(['a named capturing group "é": matches "a"'])
   })
 
   it('describes Unicode properties and named backreferences', () => {

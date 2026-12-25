@@ -7,7 +7,14 @@ import { TokenReference } from './components/TokenReference'
 import { YaraWorkbench } from './components/yarax/YaraWorkbench'
 import { Frame } from './components/Frame'
 import { useRegexRun } from './components/useRegexRun'
-import { tokenize, flattenTokens, extractGroupLabels, type Token } from './lib/explain'
+import {
+  MAX_NESTING,
+  extractGroupLabels,
+  flattenTokens,
+  nestingDepth,
+  tokenize,
+  type Token,
+} from './lib/explain'
 import { syntaxError } from './lib/matcher'
 import type { MatchInfo } from './lib/matcher'
 import { MATCH_LIMIT_MS } from './lib/regexClient'
@@ -72,7 +79,8 @@ export default function App() {
   const onFlag = (f: string, on: boolean) =>
     setFlags((prev) => (on ? [...new Set(prev + f)].join('') : prev.replace(f, '')))
 
-  const tokens: Token[] = useMemo(() => (pattern ? tokenize(pattern, flags) : []), [pattern, flags])
+  const tooDeep = useMemo(() => nestingDepth(pattern) > MAX_NESTING, [pattern])
+  const tokens: Token[] = useMemo(() => (tooDeep ? [] : tokenize(pattern, flags)), [pattern, flags, tooDeep])
   const invalid = useMemo(() => syntaxError(pattern, flags), [pattern, flags])
   const request = useMemo(
     () => (pattern && !invalid ? { pattern, flags, input, groupLabels: extractGroupLabels(tokens) } : null),
@@ -150,6 +158,11 @@ export default function App() {
               flags={flags}
               spans={patternSpans}
               error={error}
+              note={
+                tooDeep
+                  ? `This pattern is nested more than ${MAX_NESTING} levels deep, so it isn't colored and its groups aren't listed.`
+                  : ''
+              }
               onPattern={setPattern}
               onFlag={onFlag}
             />
@@ -173,7 +186,9 @@ export default function App() {
                 </button>
               </div>
               <div className="results-body">
-                {tab === 'explain' ? (
+                {tab === 'explain' && tooDeep ? (
+                  <div className="empty">This pattern is too deeply nested to explain.</div>
+                ) : tab === 'explain' ? (
                   <ExplanationPane tokens={tokens} flags={flags} />
                 ) : error ? (
                   <div className="empty error-empty">{error}</div>
