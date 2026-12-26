@@ -48,6 +48,16 @@ describe('App', () => {
     expect(editor('Test string').value).toBe('js text')
   })
 
+  it('has working result tabs in both flavors', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Explanation' }))
+    expect(screen.getByRole('tabpanel', { name: 'Explanation' }).querySelector('.expl')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Flavor'), { target: { value: 'yarax' } })
+    fireEvent.click(screen.getByRole('tab', { name: /^Analysis/ }))
+    expect(screen.getByRole('tabpanel', { name: /^Analysis/ })).toBeTruthy()
+  })
+
   it('saves shortly after an edit, and only then', () => {
     vi.useFakeTimers()
     render(<App />)
