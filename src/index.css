@@ -29,6 +29,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+/* Safari on a phone turned sideways would enlarge the highlights but not the text over them. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
@@ -119,7 +121,7 @@ body {
   white-space: pre-wrap;
 }
 
-.flagbar { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--bg-pane); }
+.flagbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--bg-pane); }
 .flag {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px; border-radius: 6px; cursor: pointer;
@@ -300,3 +302,38 @@ body {
 .ya code, .ya-dim code { font-family: var(--mono); color: var(--text-hi); }
 .ya-fixer { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 4px; }
 .ya-fixer code { flex: 1; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* Touch screens, whatever their size: targets a fingertip can hit. */
+@media (pointer: coarse) {
+  .flag { min-height: 44px; }
+  .tab { min-height: 44px; }
+  .flavor select, .linkbtn { min-height: 44px; min-width: 44px; }
+  .pane-header .linkbtn { margin: -12px 0; }
+  /* iOS zooms the page into a focused field whose text is smaller than 16px. */
+  .codearea-ta, .codearea-hl, .flavor select { font-size: 16px; }
+}
+
+/* Phones, upright or on their side: the panes are stacked and the page scrolls.
+   The splitters are gone, so the saved layout is neither used nor changed. */
+@media (max-width: 720px), (max-height: 500px) {
+  .app, .main { display: block; }
+  .app { height: auto; flex-shrink: 0; }
+  .splitter { display: none; }
+  .flavor { display: flex; align-items: center; }
+
+  /* The height is the editor's own, so messages and wrapped flags add to it. */
+  .codearea-scrim { flex: none; height: 200px; }
+  .main > .pane:first-child .codearea-scrim { height: 110px; }
+
+  /* A tip spans the bar: next to its own flag it could run off the screen. */
+  .flagbar { position: relative; }
+  .flagwrap { position: static; }
+  .tip { left: 10px; right: 10px; width: auto; max-width: none; }
+
+  /* Long results scroll on their own, so the reference below stays in reach. */
+  .results { margin: 8px; }
+  .results-body { flex: none; padding: 8px; max-height: max(300px, 70vh); max-height: max(300px, 70svh); }
+  .matchlist th, .matchlist td { min-width: 80px; padding-left: 6px; padding-right: 6px; }
+  .matchlist .ynum { min-width: 0; padding-right: 10px !important; }
+  .sidenav { border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
+}
