@@ -6,6 +6,7 @@ import { ExplanationPane } from './components/ExplanationPane'
 import { TokenReference } from './components/TokenReference'
 import { YaraWorkbench } from './components/yarax/YaraWorkbench'
 import { Frame } from './components/Frame'
+import { Results } from './components/Results'
 import { useRegexRun } from './components/useRegexRun'
 import { useSaveWork } from './components/useSaveWork'
 import {
@@ -181,48 +182,38 @@ export default function App() {
           }
           right={<InputPane input={input} spans={inputSpans} onInput={setInput} />}
           results={
-            <section className="results">
-              <div className="tabs">
-                <button
-                  className={'tab' + (tab === 'matches' ? ' tab-on' : '')}
-                  onClick={() => setTab('matches')}
-                >
-                  Matches
-                  <span className="tab-badge">{badge}</span>
-                </button>
-                <button
-                  className={'tab' + (tab === 'explain' ? ' tab-on' : '')}
-                  onClick={() => setTab('explain')}
-                >
-                  Explanation
-                </button>
-              </div>
-              <div className="results-body">
-                {tab === 'explain' && tooDeep ? (
-                  <div className="empty">This pattern is too deeply nested to explain.</div>
-                ) : tab === 'explain' ? (
-                  <ExplanationPane tokens={tokens} flags={flags} />
-                ) : error ? (
-                  <div className="empty error-empty">{error}</div>
-                ) : run.status === 'running' ? (
-                  <div className="empty">Matching…</div>
-                ) : run.status === 'stopped' ? (
-                  <div className="empty error-empty">
-                    Matching stopped after {MATCH_LIMIT_MS / 1000} seconds. This pattern is too slow on this text: try a
-                    more specific pattern or a shorter text.
-                  </div>
-                ) : run.status === 'unavailable' ? (
-                  <div className="empty error-empty">
-                    The regex worker could not start: {run.reason}{' '}
-                    <button className="linkbtn" onClick={run.retry}>
-                      Retry
-                    </button>
-                  </div>
-                ) : (
-                  <MatchList matches={matches} groupLabels={groupLabels} />
-                )}
-              </div>
-            </section>
+            <Results
+              tabs={[
+                { id: 'matches', label: 'Matches', badge },
+                { id: 'explain', label: 'Explanation' },
+              ]}
+              tab={tab}
+              onTab={setTab}
+            >
+              {tab === 'explain' && tooDeep ? (
+                <div className="empty">This pattern is too deeply nested to explain.</div>
+              ) : tab === 'explain' ? (
+                <ExplanationPane tokens={tokens} flags={flags} />
+              ) : error ? (
+                <div className="empty error-empty">{error}</div>
+              ) : run.status === 'running' ? (
+                <div className="empty">Matching…</div>
+              ) : run.status === 'stopped' ? (
+                <div className="empty error-empty">
+                  Matching stopped after {MATCH_LIMIT_MS / 1000} seconds. This pattern is too slow on this text: try a
+                  more specific pattern or a shorter text.
+                </div>
+              ) : run.status === 'unavailable' ? (
+                <div className="empty error-empty">
+                  The regex worker could not start: {run.reason}{' '}
+                  <button className="linkbtn" onClick={run.retry}>
+                    Retry
+                  </button>
+                </div>
+              ) : (
+                <MatchList matches={matches} groupLabels={groupLabels} />
+              )}
+            </Results>
           }
         />
       )}

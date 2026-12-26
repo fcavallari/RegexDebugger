@@ -1,6 +1,7 @@
 import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Frame } from '../Frame'
 import { InputPane } from '../InputPane'
+import { Results } from '../Results'
 import type { Span } from '../Highlighter'
 import { YaraPatternPane } from './YaraPatternPane'
 import { YaraMatchList } from './YaraMatchList'
@@ -102,49 +103,43 @@ export function YaraWorkbench({
       }
       right={<InputPane input={input} spans={inputSpans} onInput={onInput} sample={YARA_SAMPLE_INPUT} />}
       results={
-        <section className="results">
-          <div className="tabs">
-            <button className={'tab' + (tab === 'matches' ? ' tab-on' : '')} onClick={() => setTab('matches')}>
-              Matches
-              <span className="tab-badge">{badge}</span>
-            </button>
-            <button className={'tab' + (tab === 'analysis' ? ' tab-on' : '')} onClick={() => setTab('analysis')}>
-              Analysis
-              <span className={'tab-badge' + (cost && !rejected ? ` grade-${cost.grade}` : '')}>
-                {analysisBadge(analysis, cost, rejected)}
-              </span>
-            </button>
-          </div>
-          <div className="results-body">
-            {tab === 'analysis' ? (
-              <YaraAnalysis pattern={pattern} analysis={analysis} diags={diags} cost={cost} onPattern={onPattern} />
-            ) : scan.status === 'loading' ? (
-              <div className="empty">Loading the Yara-X engine…</div>
-            ) : scan.status === 'unavailable' ? (
-              <div className="empty error-empty">
-                Yara-X engine unavailable: {scan.reason}{' '}
-                <button className="linkbtn" onClick={scan.retry}>
-                  Retry
-                </button>
-              </div>
-            ) : scan.status === 'scanning' ? (
-              <div className="empty">Scanning…</div>
-            ) : scan.status === 'stopped' ? (
-              <div className="empty error-empty">
-                Scan stopped after {scan.limitMs / 1000} seconds. This pattern is too slow on this text: try a more
-                specific pattern or a shorter text.
-              </div>
-            ) : errors.length ? (
-              <div className="empty error-empty yerr">{errors.map(formatDiag).join('\n')}</div>
-            ) : (
-              <YaraMatchList
-                matches={matches}
-                bytes={map.bytes}
-                wideHint={opts.wide && !opts.ascii}
-              />
-            )}
-          </div>
-        </section>
+        <Results
+          tabs={[
+            { id: 'matches', label: 'Matches', badge },
+            {
+              id: 'analysis',
+              label: 'Analysis',
+              badge: analysisBadge(analysis, cost, rejected),
+              badgeClass: cost && !rejected ? `grade-${cost.grade}` : undefined,
+            },
+          ]}
+          tab={tab}
+          onTab={setTab}
+        >
+          {tab === 'analysis' ? (
+            <YaraAnalysis pattern={pattern} analysis={analysis} diags={diags} cost={cost} onPattern={onPattern} />
+          ) : scan.status === 'loading' ? (
+            <div className="empty">Loading the Yara-X engine…</div>
+          ) : scan.status === 'unavailable' ? (
+            <div className="empty error-empty">
+              Yara-X engine unavailable: {scan.reason}{' '}
+              <button className="linkbtn" onClick={scan.retry}>
+                Retry
+              </button>
+            </div>
+          ) : scan.status === 'scanning' ? (
+            <div className="empty">Scanning…</div>
+          ) : scan.status === 'stopped' ? (
+            <div className="empty error-empty">
+              Scan stopped after {scan.limitMs / 1000} seconds. This pattern is too slow on this text: try a more
+              specific pattern or a shorter text.
+            </div>
+          ) : errors.length ? (
+            <div className="empty error-empty yerr">{errors.map(formatDiag).join('\n')}</div>
+          ) : (
+            <YaraMatchList matches={matches} bytes={map.bytes} wideHint={opts.wide && !opts.ascii} />
+          )}
+        </Results>
       }
     />
   )
