@@ -207,7 +207,7 @@ class Parser {
         neg = true
         continue
       }
-      if (f === 'u') this.fail('Unicode mode (?u) is not analyzed: it crashes the Yara-X engine', at)
+      if (f === 'u') this.fail('Unicode mode (?u) is not analyzed', at)
       if (f === 'x' || f === 'R') this.fail(`the (?${f}) flag is not analyzed`, at)
       if (!'imsU'.includes(f)) this.fail('unrecognized flag', at)
       if (on.includes(f) || off.includes(f)) this.fail('duplicate flag', at)

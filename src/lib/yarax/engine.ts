@@ -154,7 +154,7 @@ export function parseDiag(text: string, patternLen: number): Diag {
   return diag
 }
 
-const LOCAL_CODES = new Set(['input', 'crash', 'unsupported'])
+const LOCAL_CODES = new Set(['input', 'crash'])
 
 export function formatDiag(d: Diag): string {
   const head = LOCAL_CODES.has(d.code) ? d.title : `${d.code}: ${d.title}`
@@ -181,25 +181,6 @@ export function escapeSlashes(pattern: string): string {
     } else out += pattern[i] === '/' ? '\\/' : pattern[i]
   }
   return out
-}
-
-export function knownCrash(pattern: string): string | null {
-  for (let i = 0; i < pattern.length; i++) {
-    if (pattern[i] === '\\') {
-      if (/^b\{(start|end)-half\}/.test(pattern.slice(i + 1))) return '`\\b{start-half}` and `\\b{end-half}`'
-      i++
-    } else if (pattern[i] === '[') {
-      let k = i + 1
-      if (pattern[k] === '^') k++
-      if (pattern[k] === ']') k++
-      while (k < pattern.length && pattern[k] !== ']') k += pattern[k] === '\\' ? 2 : 1
-      i = k
-    } else if (pattern.startsWith('(?', i)) {
-      const flags = /^\(\?([a-zA-Z]*)/.exec(pattern.slice(i))?.[1] ?? ''
-      if (flags.includes('u')) return 'Unicode mode `(?u)`'
-    }
-  }
-  return null
 }
 
 const SLASH_NOTE = 'Yara-X ends the regex at an unescaped `/`; write it as `\\/`'
@@ -233,13 +214,6 @@ export function runYara(
     return localError('input', 'a Yara-X regex must be on a single line')
   }
   if (hasUnescapedSlash(pattern)) return localError('input', SLASH_NOTE)
-  const crasher = knownCrash(pattern)
-  if (crasher) {
-    return localError(
-      'unsupported',
-      `${crasher} crashes Yara-X 1.21.0, so this tester doesn't send it to the engine`,
-    )
-  }
   const compiler = new mod.Compiler()
   try {
     compiler.addSource(buildRuleSource(pattern, opts))

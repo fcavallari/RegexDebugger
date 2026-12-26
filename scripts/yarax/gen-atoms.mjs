@@ -3,7 +3,7 @@
 // `yr debug atoms` only exists with the `debug-cmd` feature, so build the
 // CLI at the same tag as the pinned @virustotal/yara-x package:
 //
-//   cargo install --git https://github.com/VirusTotal/yara-x --tag v1.21.0 \
+//   cargo install --git https://github.com/VirusTotal/yara-x --tag v1.25.0 \
 //     yara-x-cli --features debug-cmd --root /some/dir
 //   YR=/some/dir/bin/yr node scripts/yarax/gen-atoms.mjs
 //
@@ -124,6 +124,35 @@ const CASES = [
   ['abcd.*efgh', 's', ''],
   ['abcd.{0,300}e\\s*fgh', 's', ''],
   ['abcd.{0,300}efgh', 's', 'wide'],
+  // the longest gap decides, not the difference between longest and shortest
+  ['abcd.{250}efgh', 's', ''],
+  ['abcd.{100,250}efgh', 's', ''],
+  ['abcd.{200}efgh', 's', ''],
+  ['a.{250}b', 's', ''],
+  // FastVM narrows masked atoms that expand into more than 16,384
+  ['[\\x00-\\x1f][\\x00-\\x1f][\\x00-\\x1f][\\x00-\\x1f].{1,2}[\\x00-\\x1f]', '', ''],
+  ['(abcd|[\\x00-\\x1f][\\x00-\\x1f][\\x00-\\x1f][\\x00-\\x1f]).{1,2}[\\x00-\\x1f]', '', ''],
+  [`(${[0, 1, 2, 3, 4].map((i) => `[\\x${i}0-\\x${i}f][\\x00-\\x0f][\\x00-\\x0f]\\x8${i}`).join('|')}).{1,2}\\xaa`, '', ''],
+  // too many to narrow, so PikeVM
+  [
+    `(${Array.from({ length: 17 }, (_, i) => {
+      const block = (n) => `[\\x${(n * 2).toString(16)}0-\\x${(n * 2 + 1).toString(16)}f]`
+      return block(i % 8) + block(0) + block(0) + block(Math.floor(i / 8))
+    }).join('|')}).{1,2}[\\x00-\\x1f]`,
+    '',
+    '',
+  ],
+  // only prefixes that match one way are lifted out of an alternation
+  ['ab*cde|ab*cxy', '', ''],
+  ['[xy]abc|[xy]abd', '', ''],
+  ['\\babcd|\\babxy', '', ''],
+  ['(?:x+abcd|x+wxyz)', '', ''],
+  // half word boundaries
+  ['\\b{start-half}abcd', '', ''],
+  ['abcd\\b{end-half}', '', ''],
+  // repeats of something that can be empty
+  ['(x?){11}abcd', '', ''],
+  ['(){5,}abcd', '', ''],
   // errors and warnings
   ['a*', '', ''],
   ['foo{', '', ''],
