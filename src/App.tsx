@@ -7,6 +7,7 @@ import { TokenReference } from './components/TokenReference'
 import { YaraWorkbench } from './components/yarax/YaraWorkbench'
 import { Frame } from './components/Frame'
 import { useRegexRun } from './components/useRegexRun'
+import { useSaveWork } from './components/useSaveWork'
 import {
   MAX_NESTING,
   extractGroupLabels,
@@ -23,12 +24,19 @@ import type { Span } from './components/Highlighter'
 import { DEFAULT_YARA_OPTIONS } from './lib/yarax/engine'
 import { YARA_DEFAULT_PATTERN, YARA_SAMPLE_INPUT } from './lib/yarax/samples'
 import { browserStorage, loadLayout, saveLayout } from './lib/layout'
-
-type Flavor = 'javascript' | 'yarax'
+import { loadWork, type Flavor, type Work } from './lib/work'
 
 const NO_MATCHES: MatchInfo[] = []
 
-const DEFAULT_PATTERN = '([A-Z]+)\\s+(/\\S+)\\s+HTTP/(\\d\\.\\d)'
+const DEFAULT_WORK: Work = {
+  flavor: 'javascript',
+  pattern: '([A-Z]+)\\s+(/\\S+)\\s+HTTP/(\\d\\.\\d)',
+  flags: 'g',
+  input: SAMPLE_INPUT,
+  yPattern: YARA_DEFAULT_PATTERN,
+  yOpts: DEFAULT_YARA_OPTIONS,
+  yInput: YARA_SAMPLE_INPUT,
+}
 
 const TOKEN_CLASS: Record<Token['type'], string> = {
   literal: 'tok-lit',
@@ -60,15 +68,23 @@ function buildInputSpans(matches: MatchInfo[]): Span[] {
 }
 
 export default function App() {
-  const [pattern, setPattern] = useState(DEFAULT_PATTERN)
-  const [flags, setFlags] = useState('g')
-  const [input, setInput] = useState(SAMPLE_INPUT)
+  const [saved] = useState(() => loadWork(browserStorage(), DEFAULT_WORK))
+  const [pattern, setPattern] = useState(saved.pattern)
+  const [flags, setFlags] = useState(saved.flags)
+  const [input, setInput] = useState(saved.input)
   const [tab, setTab] = useState<'matches' | 'explain'>('matches')
-  const [flavor, setFlavor] = useState<Flavor>('javascript')
-  const [yPattern, setYPattern] = useState(YARA_DEFAULT_PATTERN)
-  const [yOpts, setYOpts] = useState(DEFAULT_YARA_OPTIONS)
-  const [yInput, setYInput] = useState(YARA_SAMPLE_INPUT)
+  const [flavor, setFlavor] = useState(saved.flavor)
+  const [yPattern, setYPattern] = useState(saved.yPattern)
+  const [yOpts, setYOpts] = useState(saved.yOpts)
+  const [yInput, setYInput] = useState(saved.yInput)
   const [layout, setLayout] = useState(() => loadLayout(browserStorage()))
+
+  useSaveWork(
+    useMemo(
+      () => ({ flavor, pattern, flags, input, yPattern, yOpts, yInput }),
+      [flavor, pattern, flags, input, yPattern, yOpts, yInput],
+    ),
+  )
 
   useEffect(() => saveLayout(browserStorage(), layout), [layout])
 

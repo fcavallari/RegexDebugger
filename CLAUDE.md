@@ -14,7 +14,7 @@ A regex101-style regex tester with JavaScript and Yara-X flavors, built with Rea
 
 ## Architecture
 
-App state lives in `App.tsx`: the JavaScript flavor's `pattern`, `flags`, `input` and active tab, and the Yara-X flavor's pattern, options and input. `useRegexRun` (JavaScript) and `useYaraScan` (Yara-X) hold the state of the last run in their worker. There is no router, store or context.
+App state lives in `App.tsx`: the JavaScript flavor's `pattern`, `flags`, `input` and active tab, and the Yara-X flavor's pattern, options and input. `useRegexRun` (JavaScript) and `useYaraScan` (Yara-X) hold the state of the last run in their worker. There is no router, store or context. Everything but the active tab is kept across reloads: `lib/work.ts` loads it from `localStorage` and checks each value, and `useSaveWork` saves it 300 ms after an edit or on `pagehide`. State added to a flavor belongs in `Work` too.
 
 **Workers** (`lib/workerRunner.ts`): both flavors match in a worker through `createRunner`, which runs one job at a time. A job is stopped after its time limit, or as soon as a newer one arrives, by terminating the worker. The limit starts only once the worker says it is ready. Hook and client tests use fakes; only the browser runs the real workers.
 

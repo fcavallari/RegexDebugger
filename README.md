@@ -8,7 +8,7 @@ A regex101-style regular expression tester with two flavors: JavaScript, and **Y
 - for Yara-X, an analysis of the atoms the engine searches for, how much it verifies around each hit, a Fast/OK/Slow grade and rewrite suggestions,
 - a token cheat sheet.
 
-Everything runs in the browser. The JavaScript flavor uses the browser's native `RegExp`, and the Yara-X flavor uses the official `@virustotal/yara-x` WebAssembly build. There is no backend, so the production build is a static site you can host anywhere.
+Everything runs in the browser. The JavaScript flavor uses the browser's native `RegExp`, and the Yara-X flavor uses the official `@virustotal/yara-x` WebAssembly build. There is no backend, so the production build is a static site you can host anywhere. Your patterns, options and test text are kept in the browser's `localStorage`, so they survive a reload; they are never sent anywhere.
 
 Built with React 19, Vite 8 and TypeScript 6.
 
