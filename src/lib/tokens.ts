@@ -62,5 +62,6 @@ export const YARAX_REFERENCE: ReferenceEntry[] = [
   { pattern: 'wide', description: 'UTF-16LE: a 00 byte after each byte' },
   { pattern: 'ascii wide', description: 'search both encodings' },
   { pattern: 'fullword', description: 'no ASCII letter or digit right before or after' },
-  { pattern: 'unsupported', description: 'backreferences, lookaround, \\p{...}' },
+  { pattern: '(?u)', description: 'Unicode mode: allows \\p{Greek}; large classes such as \\w are rejected' },
+  { pattern: 'unsupported', description: 'backreferences, lookaround, \\p{...} without (?u)' },
 ]

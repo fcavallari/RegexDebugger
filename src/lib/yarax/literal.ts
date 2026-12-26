@@ -1,4 +1,4 @@
-// Port of regex-syntax 0.8.11's literal extraction (`hir::literal`): the
+// Port of regex-syntax 0.8.12's literal extraction (`hir::literal`): the
 // `Seq` of `Literal`s and the prefix `Extractor`, configured with the limits
 // Yara-X sets (class 256, total 16384, literal length 4, repeat 4).
 

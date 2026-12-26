@@ -4,7 +4,7 @@
 import { extractAtoms, TooManyAlternatives, type AtomResult } from './atoms'
 import { assessCost, type Cost } from './cost'
 import { describeYara, type StructureLine } from './describe'
-import { knownCrash, type Diag, type YaraOptions } from './engine'
+import type { Diag, YaraOptions } from './engine'
 import { translate } from './hir'
 import { parseYaraRegex, type Span, type Token } from './parse'
 
@@ -16,8 +16,6 @@ export type PatternAnalysis =
 export function analyzePattern(pattern: string, opts: YaraOptions): PatternAnalysis {
   if (pattern === '') return { kind: 'empty' }
   if (pattern.includes('\n')) return { kind: 'unparsed', message: 'a Yara-X regex must be on a single line', span: null }
-  const crash = knownCrash(pattern)
-  if (crash) return { kind: 'unparsed', message: `${crash} crashes the Yara-X engine, so it isn't analyzed`, span: null }
   const flags = { i: opts.i || opts.nocase, s: opts.s }
   // Everything below recurses over the pattern and allocates per atom, so
   // a deeply nested or huge pattern can throw (a stack overflow is a

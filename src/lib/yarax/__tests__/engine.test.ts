@@ -221,12 +221,24 @@ describe('runYara', () => {
     )
   })
 
-  it('never sends patterns that crash Yara-X 1.21.0 to the engine', () => {
-    for (const p of ['\\b{start-half}a', 'a\\b{end-half}', '(?u)\\w', 'x(?iu:.)', '(?u)[^a]']) {
-      expect(runYara(untouchable, p, opts(), 'a').errors.map((e) => e.code)).toEqual(['unsupported'])
-    }
-    expect(runYara(mod, '(?-u)a\\(\\?u\\)[(?u)]', opts(), 'a(?u))').matches).toEqual([{ offset: 0, length: 6 }])
-    expect(runYara(mod, '\\b{start}a', opts(), 'a').matches).toEqual([{ offset: 0, length: 1 }])
+  // These crashed the engine up to 1.21.0 and were kept away from it.
+  it.each([
+    ['\\b{start-half}ab', 'ab xab', ['ab']],
+    ['ab\\b{end-half}', 'abx ab', ['ab']],
+    ['x(?iu:.)', 'xé', ['xé']],
+    ['(?u)a[^a]', 'a漢', ['a漢']],
+    ['(?u)\\p{Greek}x', 'ax αx', ['αx']],
+  ])('runs /%s/', (pattern, input, matched) => {
+    const r = runYara(mod, pattern, opts(), input)
+    expect(r.errors).toEqual([])
+    const bytes = new TextEncoder().encode(input)
+    expect(r.matches.map((m) => new TextDecoder().decode(bytes.slice(m.offset, m.offset + m.length)))).toEqual(matched)
+  })
+
+  it('reports Unicode classes that are too large as an error, not a crash', () => {
+    expect(runYara(mod, '(?u)\\w', opts(), 'a').errors.map((e) => [e.code, e.labels[0].text])).toEqual([
+      ['E014', 'regexp is too large'],
+    ])
   })
 
   it('reports an engine crash and says how to recover', () => {

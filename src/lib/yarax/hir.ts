@@ -1,5 +1,5 @@
 // The normalized byte-level form Yara-X compiles: a port of regex-syntax
-// 0.8.11's translator (Unicode off, UTF-8 off) and its `Hir` smart
+// 0.8.12's translator (Unicode off, UTF-8 off) and its `Hir` smart
 // constructors, which merge literals, fold single-character alternations
 // into classes and lift common prefixes. Atom extraction depends on that
 // exact shape, so the port follows the Rust code closely.
@@ -317,13 +317,19 @@ export function alternation(subs: Hir[]): Hir {
   return { k: 'alt', subs: flat, p: props(minLen, maxLen, hasLook, false, altLit) }
 }
 
+// Lifting anything else, such as a repetition, would change which branch is
+// preferred: `ab*b|ab*c` matches `abb` in `abbc`, `ab*(?:b|c)` matches `abbc`.
+function matchesOneWay(h: Hir): boolean {
+  return h.k === 'lit' || h.k === 'class' || h.k === 'look'
+}
+
 function liftCommonPrefix(hirs: Hir[]): Hir | null {
   if (hirs.length <= 1 || hirs.some((h) => h.k !== 'cat')) return null
   const cats = hirs as Extract<Hir, { k: 'cat' }>[]
   let len = cats[0].subs.length
   for (const c of cats.slice(1)) {
     let n = 0
-    while (n < len && n < c.subs.length && hirEqual(cats[0].subs[n], c.subs[n])) n++
+    while (n < len && n < c.subs.length && matchesOneWay(c.subs[n]) && hirEqual(cats[0].subs[n], c.subs[n])) n++
     len = n
     if (len === 0) return null
   }

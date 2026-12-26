@@ -1,4 +1,4 @@
-// Port of Yara-X 1.21.0 `compiler/atoms/quality.rs`: the per-atom quality
+// Port of Yara-X 1.25.0 `compiler/atoms/quality.rs`: the per-atom quality
 // score, the best-window search over literal and masked bytes, and the
 // ordering used to compare whole sets of atoms.
 
@@ -82,7 +82,12 @@ export function atomQuality(bytes: number[]): number {
   return f.finalize().quality
 }
 
-export function bestRangeInBytes(bytes: number[]): { range: [number, number]; quality: number } {
+// Atoms are only searched for in the first 32 KiB, so that twice their
+// offset, which `wide` needs, still fits in a u16.
+const MAX_ATOM_SEARCH_BYTES = 32768
+
+export function bestRangeInBytes(all: number[]): { range: [number, number]; quality: number } {
+  const bytes = all.slice(0, MAX_ATOM_SEARCH_BYTES)
   let quality = MIN
   let range: [number, number] = [0, 0]
   for (let i = 0; i <= Math.max(0, bytes.length - DESIRED_ATOM_SIZE); i++) {
@@ -98,7 +103,7 @@ export function bestRangeInBytes(bytes: number[]): { range: [number, number]; qu
 
 export function bestRangeInMaskedBytes(bytes: number[], mask: number[]): { range: [number, number]; quality: number } {
   const finders = [1, 2, 3, 4].map((n) => new BestAtomFinder(n))
-  bytes.forEach((b, i) => finders.forEach((f) => f.feed(b, mask[i])))
+  bytes.slice(0, MAX_ATOM_SEARCH_BYTES).forEach((b, i) => finders.forEach((f) => f.feed(b, mask[i])))
   let best: { range: [number, number]; quality: number } = { range: [0, 0], quality: MIN }
   for (const f of finders) {
     const { range, quality } = f.finalize()

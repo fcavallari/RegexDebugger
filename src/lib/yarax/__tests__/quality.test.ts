@@ -7,7 +7,7 @@ import { translate } from '../hir'
 const bytes = (s: string) => [...s].map((c) => c.charCodeAt(0))
 
 describe('atomQuality', () => {
-  it('scores atoms like Yara-X 1.21.0', () => {
+  it('scores atoms like Yara-X', () => {
     expect(atomQuality(bytes('1234'))).toBe(88)
     expect(atomQuality(bytes('e64_'))).toBe(86)
     expect(atomQuality(bytes('(bas'))).toBe(82)
@@ -23,6 +23,15 @@ describe('atomQuality', () => {
 })
 
 describe('best ranges', () => {
+  it('looks for atoms in the first 32 KiB only', () => {
+    const at = (n: number) => [...Array<number>(n).fill(0x61), ...bytes('1234')]
+    expect(bestRangeInBytes(at(32764)).range).toEqual([32764, 32768])
+    expect(bestRangeInBytes(at(32767)).range).toEqual([32764, 32768])
+    expect(bestRangeInBytes(at(32768)).range).toEqual([0, 4])
+    const masked = [...Array<number>(32767).fill(0), 1, 2, 3, 4]
+    expect(bestRangeInMaskedBytes(masked, masked.map((b) => (b ? 0xff : 0))).range).toEqual([32767, 32768])
+  })
+
   it('picks the best 4-byte window of a literal', () => {
     expect(bestRangeInBytes(bytes('base64_decode'))).toEqual({ range: [3, 7], quality: 86 })
     expect(bestRangeInBytes(bytes('ab'))).toEqual({ range: [0, 2], quality: 40 })

@@ -81,6 +81,9 @@ describe('translate', () => {
     expect(show(hir('ab[cx]|ab[dy]'))).toBe('cat("61 62" U[63-64,78-79])')
     // Plain literals are not concatenations, so nothing is lifted.
     expect(show(hir('abc|abd'))).toBe('alt("61 62 63" | "61 62 64")')
+    // `b*` can match in more than one way, so only the `a` before it is.
+    expect(show(hir('ab*c|ab*d'))).toBe(show(hir('a(?:b*c|b*d)')))
+    expect(show(hir('ab*c|ab*d'))).not.toBe(show(hir('ab*(?:c|d)')))
   })
 
   it('simplifies repetitions', () => {

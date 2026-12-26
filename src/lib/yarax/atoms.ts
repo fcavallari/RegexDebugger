@@ -1,4 +1,4 @@
-// Port of how Yara-X 1.21.0 picks the atoms for a regex string
+// Port of how Yara-X 1.25.0 picks the atoms for a regex string
 // (`Compiler::c_regexp_pattern` and the code it calls):
 //   1. split at large `.{n,m}` gaps under `/s` (chaining),
 //   2. a literal or an alternation of literals: best 4-byte window of each,
@@ -575,10 +575,40 @@ function pieceLen(p: FastPiece): number | null {
   return p.max
 }
 
+interface FastBest {
+  pat: FastPattern
+  range: [number, number]
+}
+
+// Each masked atom expands into one atom per combination of its free bits.
+// While they add up to too many, the masked atom with the most combinations
+// loses a byte, from the end with more free bits. Changes the ranges in place.
+function narrowMasked(best: FastBest[]): void {
+  const masked = best.flatMap(({ pat, range }) => (pat.mask ? [{ mask: pat.mask, range }] : []))
+  const count = (m: { mask: number[]; range: [number, number] }) => maskCombinationCount(m.mask.slice(m.range[0], m.range[1]))
+  const free = (m: number) => 8 - popcount(m)
+  const counts = masked.map(count)
+  while (counts.reduce((a, b) => a + b, best.length - masked.length) > MAX_ATOMS_PER_REGEXP) {
+    let at = -1
+    masked.forEach(({ range }, i) => {
+      // `>=`: Rust's max_by_key returns the last of equal maxima.
+      if (range[1] - range[0] > 2 && counts[i] > 1 && (at < 0 || counts[i] >= counts[at])) at = i
+    })
+    if (at < 0) throw new FastIncompatible()
+    const { mask, range } = masked[at]
+    if (free(mask[range[0]]) > free(mask[range[1] - 1])) range[0]++
+    else range[1]--
+    while (range[0] < range[1] && mask[range[0]] === 0) range[0]++
+    while (range[0] < range[1] && mask[range[1] - 1] === 0) range[1]--
+    if (range[1] - range[0] < 2) throw new FastIncompatible()
+    counts[at] = count(masked[at])
+  }
+}
+
 function fastAtoms(root: Hir): { atoms: Atom[]; span: Span | null; extent: Extent } {
   const pieces = splitFast(root)
   let bestQuality = -2147483648
-  let best: { pat: FastPattern; range: [number, number] }[] | null = null
+  let best: FastBest[] | null = null
   let bestPiece = 0
   pieces.forEach((piece, i) => {
     const pats = piece.k === 'pattern' ? [piece.pat] : piece.k === 'alt' ? piece.alts : []
@@ -594,12 +624,13 @@ function fastAtoms(root: Hir): { atoms: Atom[]; span: Span | null; extent: Exten
     }
   })
   if (!best) throw new FastIncompatible()
+  narrowMasked(best)
   const atoms: Atom[] = []
   let extent: Extent = { backward: 0, forward: 0 }
   const before = pieces.slice(0, bestPiece).reduce<number | null>((n, p) => add(n, pieceLen(p)), 0)
   const after = pieces.slice(bestPiece + 1).reduce<number | null>((n, p) => add(n, pieceLen(p)), 0)
   const spans: (Span | null)[] = []
-  for (const { pat, range } of best as { pat: FastPattern; range: [number, number] }[]) {
+  for (const { pat, range } of best as FastBest[]) {
     const a = atomFromRange(pat.bytes, range)
     if (pat.mask) pushAll(atoms, maskCombinations(a, pat.mask.slice(range[0], range[1])))
     else atoms.push(a)
@@ -625,7 +656,7 @@ function literalWithMask(root: Hir): { atoms: Atom[]; span: Span | null; extent:
         src.push(...h.src)
         return true
       case 'rep':
-        if (h.max !== h.min || !anyByte(h.sub)) return false
+        if (h.max !== h.min || h.min > PATTERN_CHAINING_THRESHOLD || !anyByte(h.sub)) return false
         for (let i = 0; i < h.min; i++) {
           bytes.push(0)
           mask.push(0)
@@ -731,8 +762,7 @@ function splitAtLargeGaps(h: Hir): { head: Hir; tail: { gap: Gap; hir: Hir }[] }
   const chain: { gap: Gap; hir: Hir }[] = []
   for (const item of h.subs) {
     if (item.k === 'rep') {
-      const span = (item.max ?? 4294967295) - item.min
-      if (chunks.length > 0 && span > PATTERN_CHAINING_THRESHOLD && anyByte(item.sub)) {
+      if (chunks.length > 0 && (item.max ?? Infinity) > PATTERN_CHAINING_THRESHOLD && anyByte(item.sub)) {
         const piece = concat(chunks)
         if ((piece.p.minLen ?? 0) >= MIN_PATTERN_LENGTH_IN_CHAIN) {
           chain.push({ gap: { min: gapMin, max: gapMax, span: gapSpan }, hir: piece })

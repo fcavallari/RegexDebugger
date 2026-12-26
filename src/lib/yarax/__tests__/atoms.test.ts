@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import fixture from '../__fixtures__/atoms.json'
 import { parseYaraRegex } from '../parse'
@@ -22,7 +23,12 @@ function analyze(pattern: string, suffix: string, modifiers: string) {
   })
 }
 
-describe('atoms match yr debug atoms (1.21.0)', () => {
+describe('atoms match yr debug atoms', () => {
+  it('compares with the engine version that is installed', () => {
+    const { dependencies } = JSON.parse(readFileSync('package.json', 'utf8'))
+    expect(fixture.generatedBy).toBe(`yara-x-cli ${dependencies['@virustotal/yara-x']}`)
+  })
+
   const cases = fixture.cases.filter((c) => c.error === null)
   it.each(cases.map((c) => [`/${c.pattern}/${c.suffix} ${c.modifiers}`, c] as const))('%s', (_, c) => {
     const r = analyze(c.pattern, c.suffix, c.modifiers)
