@@ -13,20 +13,28 @@ function escapeHtml(s: string): string {
     .replace(/>/g, '&gt;')
 }
 
+// Whether `i` lies between the two halves of a surrogate pair. An element
+// there would draw each half as a � of its own.
+function splitsPair(text: string, i: number): boolean {
+  return /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(Math.max(i - 1, 0), i + 1))
+}
+
 function buildHtml(text: string, spans: Span[]): string {
   const MAX = 200000
-  const n = Math.min(text.length, MAX)
+  const n = splitsPair(text, MAX) ? MAX - 1 : Math.min(text.length, MAX)
   let color: (string | null)[] = new Array(n).fill(null)
   let len: number[] = new Array(n).fill(Infinity)
   // Empty spans color no character; they become an empty element in between.
   const marks = new Map<number, string>()
   for (const s of spans) {
+    const from = splitsPair(text, s.start) ? s.start - 1 : s.start
     if (s.start === s.end) {
-      marks.set(s.start, `<span class="${s.className}"></span>`)
+      marks.set(from, `<span class="${s.className}"></span>`)
       continue
     }
-    const start = Math.max(0, Math.min(s.start, n))
-    const end = Math.max(start, Math.min(s.end, n))
+    const to = splitsPair(text, s.end) ? s.end + 1 : s.end
+    const start = Math.max(0, Math.min(from, n))
+    const end = Math.max(start, Math.min(to, n))
     for (let p = start; p < end; p++) {
       if (end - start <= len[p]) {
         len[p] = end - start

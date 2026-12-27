@@ -67,10 +67,28 @@ describe('suggest', () => {
   })
 })
 
-describe('diagSuggestions on the engine\'s own syntax errors', () => {
-  beforeAll(() => {
-    yarax.initSync({ module: readFileSync('node_modules/@virustotal/yara-x/pkg/yara_x_js_bg.wasm') })
+beforeAll(() => {
+  yarax.initSync({ module: readFileSync('node_modules/@virustotal/yara-x/pkg/yara_x_js_bg.wasm') })
+})
+
+describe('the bound suggested for an unbounded repetition', () => {
+  it.each([
+    ['foo.*?bar', '.*?', '.{0,16}?'],
+    ['foo.+?bar', '.+?', '.{1,17}?'],
+    ['foo.{3,}?bar', '.{3,}?', '.{3,19}?'],
+    ['foo\\+*?bar', '\\+*?', '\\+{0,16}?'],
+    ['foo.*bar', '.*', '.{0,16}'],
+  ])('keeps %s as greedy or lazy as it was', (pattern, rep, bound) => {
+    expect(advise(pattern)[0].text).toContain(`\`${rep}\` lets`)
+    expect(advise(pattern)[0].text).toContain(`for example \`${bound}\`.`)
+    const input = 'foo++++barYbar'
+    const run = (p: string) => runYara(yarax as unknown as YaraModule, p, DEFAULT_YARA_OPTIONS, input)
+    expect(run(pattern).matches).toHaveLength(1)
+    expect(run(pattern.replace(rep, bound))).toEqual(run(pattern))
   })
+})
+
+describe('diagSuggestions on the engine\'s own syntax errors', () => {
   const fixes = (p: string) =>
     diagSuggestions(runYara(yarax as unknown as YaraModule, p, DEFAULT_YARA_OPTIONS, '').errors).map((s) => s.text)
 

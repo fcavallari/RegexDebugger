@@ -156,6 +156,18 @@ describe('tokenize', () => {
     expect(nestingDepth('(a(?:b(?=c)))')).toBe(3)
     expect(nestingDepth('\\([(((](a)')).toBe(1)
     expect(nestingDepth('('.repeat(100_000) + ')'.repeat(100_000))).toBe(100_000)
+    // A ) with nothing to close must not make up for a later (.
+    expect(nestingDepth(')'.repeat(500) + '('.repeat(300) + ')'.repeat(300))).toBe(300)
+  })
+
+  // Invalid patterns are tokenized too, and here a [ hides the groups from nestingDepth.
+  it.each([
+    ['(?<[>', '])', ''],
+    ['(?<a>x)\\k<[>', ']', ''],
+    ['\\p{[}', ']', 'u'],
+  ])('survives deep nesting after %s', (before, after, flags) => {
+    const n = 20_000
+    expect(() => tokenize(before + '('.repeat(n) + ')'.repeat(n) + after, flags)).not.toThrow()
   })
 
   it('folds lazy quantifiers after groups', () => {
