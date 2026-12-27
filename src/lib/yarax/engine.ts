@@ -79,7 +79,7 @@ export function buildRuleSource(pattern: string, opts: YaraOptions): string {
 }
 
 const WIDE =
-  /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]|\p{Emoji_Presentation}/u
+  /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]|(?!\p{Regional_Indicator})\p{Emoji_Presentation}/u
 const ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}]/u
 
 function charWidth(ch: string): number {
@@ -99,18 +99,52 @@ function columnIndex(line: string, col: number): number {
   return index
 }
 
-function patternRange(
-  line: string,
-  col: number,
-  len: number,
-  patternLen: number,
-): [number, number] | null {
-  const start = Math.max(columnIndex(line, col) - RULE_PREFIX.length, 0)
-  const end = Math.min(columnIndex(line, col + len) - RULE_PREFIX.length, patternLen)
-  return start < end ? [start, end] : null
+const CUT = '...'
+// A run of markers, which may be cut in the middle, and the label after it. The
+// label ends where another run follows on the same line.
+const RUN = /([\^-]+(?:\.{3}[\^-]+)?)(?: +(?![ ^-])((?:(?! +(?:\^+|--+)(?: |$)).)+))?/g
+
+interface Run {
+  col: number
+  len: number
+  text: string | null
 }
 
-export function parseDiag(text: string, patternLen: number): Diag {
+// Maps display columns of the source line the engine shows to indices in
+// `source`, the whole rule. The engine shortens long lines with `...` at either
+// end, so columns count from the first run, whose place the header gives. It
+// also cuts the middle out of a long run; what follows is found by its text.
+// Over wide characters it cuts only the markers, and the place can't be told.
+function sourceIndex(
+  line: string,
+  source: string,
+  runs: Run[],
+  marks: string,
+  header: number,
+): (col: number) => number | null {
+  const firstAt = [...source].slice(0, header - 1).join('').length
+  const cutRun = runs.find((r) => marks.slice(r.col, r.col + r.len).includes(CUT))
+  const cut = cutRun ? marks.indexOf(CUT, cutRun.col) : Infinity
+  return (col) => {
+    if (col <= cut) return firstAt + columnIndex(source.slice(firstAt), col - runs[0].col)
+    const cutAt = columnIndex(line, cut)
+    if (!line.startsWith(CUT, cutAt)) return null
+    const after = cutAt + CUT.length
+    const rest = line.slice(after).replace(/\.{3}$/, '')
+    const at = source.indexOf(rest)
+    return at >= 0 && at === source.lastIndexOf(rest) ? at + columnIndex(line, col) - after : null
+  }
+}
+
+function patternRange(start: number | null, end: number | null, patternLen: number): [number, number] | null {
+  if (start === null || end === null) return null
+  const from = Math.max(start - RULE_PREFIX.length, 0)
+  const to = Math.min(end - RULE_PREFIX.length, patternLen)
+  return from < to ? [from, to] : null
+}
+
+// `pattern` and `opts` are what the engine was given; see buildRuleSource.
+export function parseDiag(text: string, pattern: string, opts: YaraOptions): Diag {
   const lines = text.split('\n')
   const head = /^(error|warning)\[([^\]]+)\]: (.*)$/.exec(lines[0])
   const diag: Diag = {
@@ -121,15 +155,12 @@ export function parseDiag(text: string, patternLen: number): Diag {
     notes: [],
   }
   const src = lines.findIndex((l) => /^\d+ \| /.test(l))
-  const runs: { col: number; len: number; text: string | null }[] = []
-  if (src >= 0 && src + 1 < lines.length) {
-    const marks = lines[src + 1].slice(GUTTER)
-    const lead = /^[ ^-]*/.exec(marks)?.[0] ?? ''
-    for (const m of lead.matchAll(/[\^-]+/g)) {
-      runs.push({ col: m.index, len: m[0].length, text: null })
+  const runs: Run[] = []
+  const marks = src >= 0 ? (lines[src + 1] ?? '').slice(GUTTER) : ''
+  if (marks) {
+    for (const m of marks.matchAll(RUN)) {
+      runs.push({ col: m.index, len: m[1].length, text: m[2] ?? null })
     }
-    const after = marks.slice(lead.length).trim()
-    if (runs.length && after) runs[runs.length - 1].text = after
     for (const line of lines.slice(src + 2)) {
       if (!line.startsWith('  |')) continue
       const body = line.slice(GUTTER)
@@ -142,9 +173,13 @@ export function parseDiag(text: string, patternLen: number): Diag {
       else if (taken >= 0) runs.splice(taken + 1, 0, { ...runs[taken], text })
     }
   }
-  const source = src >= 0 ? lines[src].slice(GUTTER) : ''
+  const header = /^\s*--> line:\d+:(\d+)$/m.exec(text)
+  const indexOf =
+    runs.length && header
+      ? sourceIndex(lines[src].slice(GUTTER), buildRuleSource(pattern, opts), runs, marks, Number(header[1]))
+      : () => null
   for (const r of runs) {
-    const range = patternRange(source, r.col, r.len, patternLen)
+    const range = patternRange(indexOf(r.col), indexOf(r.col + r.len), pattern.length)
     diag.labels.push({ text: r.text ?? '', start: range?.[0] ?? null, end: range?.[1] ?? null })
   }
   for (const line of lines) {
@@ -221,11 +256,11 @@ export function runYara(
     const text = e instanceof Error ? e.message : String(e)
     if (!/^error\[/.test(text)) return crashed(e)
     compiler.free()
-    return { matches: [], errors: [parseDiag(text, pattern.length)], warnings: [] }
+    return { matches: [], errors: [parseDiag(text, pattern, opts)], warnings: [] }
   }
   const owned: { free(): void }[] = [compiler]
   try {
-    const warnings = compiler.warnings.map((w) => parseDiag(w, pattern.length))
+    const warnings = compiler.warnings.map((w) => parseDiag(w, pattern, opts))
     const rules = compiler.build()
     owned.push(rules)
     const scanner = rules.scanner()

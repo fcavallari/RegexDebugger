@@ -82,8 +82,9 @@ function unboundedReps(h: Hir, out: Extract<Hir, { k: 'rep' }>[] = []): Extract<
 
 // `\s*` -> `\s{0,16}`, `x+` -> `x{1,16}`, `y{3,}` -> `y{3,19}`.
 function bounded(text: string, min: number): string {
-  const body = text.replace(/(\*|\+|\?|\{\d*,?\d*\})\??$/, '')
-  return `${body}{${min},${min + 16}}`
+  // Keep a lazy `?`: without it the regex matches more, or mixes greedy and
+  // lazy quantifiers, which is an error.
+  return text.replace(/(?:\*|\+|\?|\{\d*,?\d*\})(\??)$/, `{${min},${min + 16}}$1`)
 }
 
 // Forward verification starts at the atom's first byte and re-reads the

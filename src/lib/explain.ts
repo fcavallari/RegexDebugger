@@ -185,7 +185,7 @@ export function nestingDepth(pattern: string): number {
   let deepest = 0
   for (const c of bare(pattern)) {
     if (c === '(') deepest = Math.max(deepest, ++depth)
-    else if (c === ')') depth--
+    else if (c === ')' && depth > 0) depth--
   }
   return deepest
 }
@@ -210,7 +210,9 @@ export function tokenize(pattern: string, flags = ''): Token[] {
   })
 }
 
-function tokenizeIn(src: string, mode: Mode): Token[] {
+// Groups past MAX_NESTING get no children. The app checks nestingDepth first,
+// but an invalid pattern such as `\p{[}(((` can hide its groups from that.
+function tokenizeIn(src: string, mode: Mode, depth = 0): Token[] {
   const { unicode, namedRefs, maxRef } = mode
   const out: Token[] = []
   let i = 0
@@ -276,7 +278,8 @@ function tokenizeIn(src: string, mode: Mode): Token[] {
         out.push({ type, text: src.slice(i, i + len), start: i, end: src.length })
         i = src.length
       } else {
-        const children = tokenizeIn(src.slice(i + len, j), mode).map((c) => shift(c, i + len))
+        const inner = depth < MAX_NESTING ? tokenizeIn(src.slice(i + len, j), mode, depth + 1) : []
+        const children = inner.map((c) => shift(c, i + len))
         out.push({ type, text: src.slice(i, i + len), start: i, end: j + 1, children })
         i = j + 1
       }

@@ -61,7 +61,7 @@ describe('buildRuleSource', () => {
 
 describe('parseDiag', () => {
   it('reads code, title, label position and note', () => {
-    expect(parseDiag(E014, 4)).toEqual({
+    expect(parseDiag(E014, 'foo{', opts())).toEqual({
       severity: 'error',
       code: 'E014',
       title: 'invalid regular expression',
@@ -71,7 +71,7 @@ describe('parseDiag', () => {
   })
 
   it('reads every label of a multi-label diagnostic', () => {
-    const d = parseDiag(REDUNDANT, 3)
+    const d = parseDiag(REDUNDANT, 'abc', opts({ i: true, nocase: true }))
     expect(d.severity).toBe('warning')
     expect(d.code).toBe('redundant_modifier')
     expect(d.labels.map((l) => l.text)).toEqual([
@@ -117,11 +117,11 @@ describe('escapeSlashes', () => {
 
 describe('formatDiag', () => {
   it('joins code, title, labels and notes into banner text', () => {
-    expect(formatDiag(parseDiag(E014, 4))).toBe(
+    expect(formatDiag(parseDiag(E014, 'foo{', opts()))).toBe(
       'E014: invalid regular expression — unclosed counted repetition\n' +
         'note: did you mean `\\{` instead of `{`?',
     )
-    expect(formatDiag(parseDiag(REDUNDANT, 3))).toBe(
+    expect(formatDiag(parseDiag(REDUNDANT, 'abc', opts({ i: true, nocase: true })))).toBe(
       'redundant_modifier: redundant case-insensitive modifier — ' +
         'the `i` suffix indicates that the pattern is case-insensitive; ' +
         'the `nocase` modifier does the same',
@@ -162,7 +162,7 @@ describe('runYara', () => {
   it('returns engine errors with the label mapped into the pattern', () => {
     const r = runYara(mod, 'foo{', opts(), 'foo')
     expect(r.matches).toEqual([])
-    expect(r.errors).toEqual([parseDiag(E014, 4)])
+    expect(r.errors).toEqual([parseDiag(E014, 'foo{', opts())])
   })
 
   it('returns engine warnings alongside matches', () => {
@@ -310,6 +310,13 @@ describe('runYara', () => {
     expect(at('e\u0301(')).toEqual({ text: 'unclosed group', start: 2, end: 3 })
     expect(at('😀(')).toEqual({ text: 'unclosed group', start: 2, end: 3 })
     expect(at('é(')).toEqual({ text: 'unclosed group', start: 1, end: 2 })
+    expect(at('🇪🇸b(?!x)bbb')).toMatchObject({ start: 5, end: 8 })
+    // The engine leaves zero-width joiners out of the line it shows.
+    expect(runYara(mod, 'a.*?👨\u200d👩b.*c', opts(), '').errors[0].labels[1]).toEqual({
+      text: 'this is greedy',
+      start: 10,
+      end: 12,
+    })
   })
 
   it('keeps both labels when two start at the same column', () => {
@@ -321,6 +328,62 @@ describe('runYara', () => {
       { text: 'this is non-greedy', start: 1, end: 4 },
       { text: 'this is greedy', start: 5, end: 7 },
     ])
+  })
+
+  describe('on a pattern so long that the engine shortens the line it shows', () => {
+    const c = (n: number) => 'c'.repeat(n)
+    const underlined = (p: string) => {
+      const r = runYara(mod, p, opts(), '')
+      return [...r.errors, ...r.warnings].flatMap((d) =>
+        d.labels.map((l) => (l.start === null || l.end === null ? null : [l.start, p.slice(l.start, l.end)])),
+      )
+    }
+
+    it.each([
+      ['cut on the left', `${c(120)}(?!ok)`, 120],
+      ['cut on both sides', `${c(120)}(?!ok)${c(120)}`, 120],
+      ['cut on the right', `(?!ok)${c(200)}`, 0],
+      ['with wide characters out of sight', `漢é${c(100)}(?!ok)`, 102],
+      ['with wide characters in sight', `${c(100)}漢é😀e\u0301(?!ok)`, 106],
+      ['cut through emoji', `${'😀'.repeat(60)}(?!ok)`, 120],
+      ['with a tab', `\t${c(100)}\tab(?!ok)`, 104],
+      ['with dots of its own', `a...b${c(100)}...(?!ok)`, 108],
+    ])('underlines the right text when it is %s', (_, p, start) => {
+      expect(underlined(p)).toEqual([[start, '(?!']])
+    })
+
+    it('underlines both quantifiers of a mix', () => {
+      const p = `${c(200)}a.*?b${c(100)}.*y${c(200)}`
+      expect(underlined(p)).toEqual([
+        [201, '.*?'],
+        [305, '.*'],
+      ])
+    })
+
+    // Here the engine cuts the markers but not the text over them.
+    it.each(['漢', '😀'])('underlines nothing rather than the wrong part of a long run of %s', (ch) => {
+      const r = runYara(mod, ch.repeat(130) + '\\', opts(), '')
+      expect(r.errors[0].labels).toEqual([{ text: 'unclosed regular expression', start: null, end: null }])
+    })
+
+    it.each([40, 60, 120, 300])('underlines all of a slow pattern of %i bytes', (n) => {
+      const p = '\\x90'.repeat(n)
+      expect(underlined(p)).toEqual([[0, p]])
+    })
+  })
+
+  it('reads two labels on one line, however close', () => {
+    for (const gap of [14, 15, 18, 19, 20, 30, 155]) {
+      const c = 'c'.repeat(gap)
+      expect(runYara(mod, `a.*?b${c}.*y`, opts(), '').errors[0].labels).toEqual([
+        { text: 'this is non-greedy', start: 1, end: 4 },
+        { text: 'this is greedy', start: 5 + gap, end: 7 + gap },
+      ])
+      expect(runYara(mod, `a.*b${c}.*?y`, opts(), '').errors[0].labels).toEqual([
+        { text: 'this is greedy', start: 1, end: 3 },
+        { text: 'this is non-greedy', start: 4 + gap, end: 7 + gap },
+      ])
+    }
   })
 
   it('finds nothing with wide alone in pasted text, and the plain bytes with ascii wide', () => {

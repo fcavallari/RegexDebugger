@@ -27,6 +27,28 @@ describe('Highlighter', () => {
     )
   })
 
+  // Without the u flag, JavaScript matches the halves of an emoji separately.
+  it('never splits a surrogate pair', () => {
+    expect(html('a😀b', [empty(0), empty(1), empty(2), empty(3), empty(4)])).toBe(
+      `${MARK}a${MARK}😀${MARK}b${MARK}`,
+    )
+    const half = (start: number, className: string): Span => ({ start, end: start + 1, className })
+    expect(html('a😀b', [half(1, 'x'), half(2, 'y')])).toBe('a<span class="y">😀</span>b')
+    expect(html('a😀b', [half(1, 'x')])).toBe('a<span class="x">😀</span>b')
+    expect(html('a😀b', [half(2, 'x')])).toBe('a<span class="x">😀</span>b')
+  })
+
+  it('does not split a pair where coloring stops in a very long text', () => {
+    const a = 'a'.repeat(199_999)
+    expect(html(`${a}😀b`, [{ start: 199_998, end: 200_001, className: 'x' }])).toBe(
+      `${a.slice(1)}<span class="x">a</span>😀b`,
+    )
+  })
+
+  it('leaves lone surrogates alone', () => {
+    expect(html('\ude00\ud83d', [empty(1)])).toBe(`\ude00${MARK}\ud83d`)
+  })
+
   it('keeps the shortest span, and the later one on a tie', () => {
     expect(
       html('abc', [
